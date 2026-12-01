@@ -581,9 +581,9 @@ class Wolf15:
         if x_max < 0.01:
             return 3 * n * R_GAS
         
-        # Low temperature limit: C_V → 0
+        # Debye T^3 law, the large-x limit of the integral below
         if x_max > 100:
-            return 0.0
+            return 12 * np.pi**4 / 5 * n * R_GAS / x_max**3
         
         # Numerical integration
         n_points = 1000
@@ -707,7 +707,7 @@ class Wolf15:
         x = Theta / T
         
         if x > 100:
-            return S0
+            return 4 * np.pi**4 / 5 * n * R_GAS / x**3 + S0
         
         # Debye entropy
         D3 = self._debye_function_D3(x)
@@ -1558,9 +1558,9 @@ class Sakai16:
         if x_max < 0.01:
             return 3 * n * R_GAS
         
-        # Low temperature limit: C_V → 0
+        # Debye T^3 law, the large-x limit of the integral below
         if x_max > 100:
-            return 0.0
+            return 12 * np.pi**4 / 5 * n * R_GAS / x_max**3
         
         n_points = 1000
         z = np.linspace(1e-10, x_max, n_points)
@@ -1671,7 +1671,7 @@ class Sakai16:
         x = Theta / T
         
         if x > 100:
-            return S0
+            return 4 * np.pi**4 / 5 * n * R_GAS / x**3 + S0
         
         D3 = self._debye_function_D3(x)
         S_Debye = n * R_GAS * (4 * D3 - 3 * np.log(1 - np.exp(-x)))

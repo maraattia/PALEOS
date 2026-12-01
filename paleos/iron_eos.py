@@ -1293,9 +1293,9 @@ class Miozzi20:
         x = theta_D / T
         
         if x > 100:
-            # Low temperature limit
-            S_molar = 0.0
-        else:            
+            # Debye T^3 law, the large-x limit of the entropy below
+            S_molar = 4 * np.pi**4 / 5 * n * R_GAS / x**3
+        else:
             # Debye entropy
             integral = self._debye_integral(x)
             D3 = (3 / x**3) * integral
@@ -1377,9 +1377,9 @@ class Miozzi20:
         if x_max < 0.01:
             return 3 * n * R_GAS
         
-        # Low temperature limit: C_V -> 0
+        # Debye T^3 law, the large-x limit of the integral below
         if x_max > 100:
-            return 0.0
+            return 12 * np.pi**4 / 5 * n * R_GAS / x_max**3
         
         # Numerical integration of the C_V integrand
         n_points = 1000
