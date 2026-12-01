@@ -15,7 +15,8 @@ from functools import lru_cache
 
 import numpy as np
 
-R_GAS = 8.314462618  # J/(mol K)
+from . import debye
+
 K_B = 1.380649e-23  # J/K
 N_A = 6.02214076e23  # 1/mol
 T_REF = 300.0  # K, reference temperature of the SLB thermal term
@@ -46,7 +47,6 @@ _T_HAT_MAX = 0.999  # keeps the Nadal & Le Poac J finite up to the melting curve
 LIQUID_FE = (0.712396, 6.02382e6)  # (c, b [Pa/K]) of c G_cold(rho) + b T
 LIQUID_MGSIO3 = (31.9392e9, 1.90372)  # (a [Pa], n) of a (rho / 3000 kg/m3)^n
 
-_GL_X, _GL_W = np.polynomial.legendre.leggauss(48)
 
 
 def _strain(key, rho):
@@ -82,10 +82,7 @@ def peak_strain(key):
 
 def _debye_energy(T, theta, n):
     """Debye thermal energy 9 n R T (T/theta)^3 int_0^(theta/T) t^3 / (e^t - 1) dt [J/mol]."""
-    x = theta / T
-    t = 0.5 * x * (_GL_X + 1.0)
-    integral = 0.5 * x * np.sum(_GL_W * t**3 / np.expm1(t))
-    return 9.0 * n * R_GAS * T * integral / x**3
+    return debye.thermal_energy(T, theta / T, n)
 
 
 def slb_shear_modulus(key, rho, T):

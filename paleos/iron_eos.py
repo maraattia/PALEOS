@@ -41,7 +41,7 @@ Date: November 2025
 import numpy as np
 from scipy.optimize import brentq
 
-from . import shear
+from . import debye, shear
 
 # Physical constants
 R_GAS = 8.314462618  # J/(mol·K) - Universal gas constant
@@ -994,7 +994,7 @@ class Miozzi20:
         # by up to ~7 J/(mol·K), giving downward S jumps on α→ε crossings).
         # U0: Gibbs continuity with fcc at the fcc-hcp-liquid triple point (98.5 GPa, 3712 K). G carries -T S0, so re-solve U0 when S0 changes.
         self.params = {
-            'U0': 7865.065,        # J/mol  (from G-continuity at TP)
+            'U0': 7865.051,        # J/mol  (from G-continuity at TP)
             'S0': 8.0,              # J/(mol·K)  (M20 raw + 8.0 for α-ε ΔS>0)
             'V0': 6.87e-6,          # m³/mol
             'K0': 129.0e9,          # Pa
@@ -1071,28 +1071,7 @@ class Miozzi20:
         float
             Value of the Debye integral
         """
-        # For very small x_max, use series expansion
-        if x_max < 0.01:
-            # ∫_0^x x^3/(e^x - 1) dx ≈ x^3/3 for small x
-            return x_max**3 / 3
-        
-        # For very large x_max, integral approaches π^4/15
-        if x_max > 100:
-            return np.pi**4 / 15
-        
-        # For intermediate values, use numerical integration
-        # Split into fine grid near origin where integrand varies rapidly
-        n_points = 1000
-        x = np.linspace(0, x_max, n_points)
-        
-        # Avoid division by zero at x=0
-        x[0] = 1e-10
-        
-        # Integrand: x^3/(exp(x) - 1)
-        integrand = x**3 / (np.exp(x) - 1)
-        
-        # Trapezoidal rule integration
-        return np.trapezoid(integrand, x)
+        return debye.integral(x_max)
     
     def _thermal_energy(self, V: float, T: float) -> float:
         """
@@ -1282,28 +1261,9 @@ class Miozzi20:
             Entropy [J/(kg·K)]
         """
         S0 = self.params['S0']
-
         if T < 1e-6:
-            return self.params['S0'] / ATOMIC_MASS_FE
-        
-        theta_D = self._debye_temperature(V)
-        n = self.params['n']
-        
-        # Debye function integral
-        x = theta_D / T
-        
-        if x > 100:
-            # Debye T^3 law, the large-x limit of the entropy below
-            S_molar = 4 * np.pi**4 / 5 * n * R_GAS / x**3
-        else:
-            # Debye entropy
-            integral = self._debye_integral(x)
-            D3 = (3 / x**3) * integral
-            
-            S_molar = n * R_GAS * (4 * D3 - 3 * np.log(1 - np.exp(-x)))
-        
-        # Convert from J/(mol·K) to J/(kg·K)
-        S_molar += S0
+            return S0 / ATOMIC_MASS_FE
+        S_molar = debye.entropy(self._debye_temperature(V) / T, self.params['n']) + S0
         return S_molar / ATOMIC_MASS_FE
     
     def _internal_energy(self, V: float, T: float) -> float:
@@ -1367,31 +1327,7 @@ class Miozzi20:
         """
         if T < 1e-6:
             return 0.0
-        
-        theta_D = self._debye_temperature(V)
-        n = self.params['n']
-        
-        x_max = theta_D / T
-        
-        # High temperature limit: C_V -> 3nR (Dulong-Petit)
-        if x_max < 0.01:
-            return 3 * n * R_GAS
-        
-        # Debye T^3 law, the large-x limit of the integral below
-        if x_max > 100:
-            return 12 * np.pi**4 / 5 * n * R_GAS / x_max**3
-        
-        # Numerical integration of the C_V integrand
-        n_points = 1000
-        x = np.linspace(1e-10, x_max, n_points)
-        
-        # Integrand: x^4 exp(x)/(exp(x) - 1)^2
-        exp_x = np.exp(x)
-        integrand = x**4 * exp_x / (exp_x - 1)**2
-        
-        integral = np.trapezoid(integrand, x)
-        
-        return 9 * n * R_GAS * (T / theta_D)**3 * integral
+        return debye.heat_capacity(self._debye_temperature(V) / T, self.params['n'])
     
     def _isothermal_bulk_modulus(self, V: float, T: float) -> float:
         """

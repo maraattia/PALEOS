@@ -42,7 +42,7 @@ from functools import lru_cache
 import numpy as np
 from scipy.optimize import brentq
 
-from . import shear
+from . import debye, shear
 
 # Physical constants
 R_GAS = 8.314462618  # J/(mol·K) - Universal gas constant
@@ -59,7 +59,7 @@ _M_MgSiO3 = (_M_Mg + _M_Si + 3 * _M_O) * 1e-3  # 0.100387 kg/mol
 
 # One shift common to the three Sokolova+22 pyroxene U0 sets G_orthoen = G_liq at 1 bar, 1831 K, the Stebbins+1984 point that also fixes the liquid S0 (#13).
 # The liquid and brg Gibbs energies disagree below the brg-ppv-liquid triple point, so brg lies 120 to 220 kJ/mol below the pyroxenes from 1 bar to 12 GPa.
-_U0_PYROXENE_SHIFT = 1724978.8748446458  # J/mol
+_U0_PYROXENE_SHIFT = 1724978.9822355127  # J/mol
 
 
 # =============================================================================
@@ -314,28 +314,7 @@ class Wolf15:
         float
             Value of the Debye integral
         """
-        # For very small x_max, use series expansion
-        if x_max < 0.01:
-            # ∫_0^x x^3/(e^x - 1) dx ≈ x^3/3 for small x
-            return x_max**3 / 3
-        
-        # For very large x_max, integral approaches π^4/15
-        if x_max > 100:
-            return np.pi**4 / 15
-        
-        # For intermediate values, use numerical integration
-        # Split into fine grid near origin where integrand varies rapidly
-        n_points = 1000
-        x = np.linspace(0, x_max, n_points)
-
-        # Avoid division by zero at x=0
-        x[0] = 1e-10
-
-         # Integrand: x^3/(exp(x) - 1)
-        integrand = x**3 / (np.exp(x) - 1)
-
-        # Trapezoidal rule integration
-        return np.trapezoid(integrand, x)
+        return debye.integral(x_max)
     
     def _debye_function_D3(self, x: float) -> float:
         """
@@ -351,8 +330,7 @@ class Wolf15:
         float
             D_3(x) value
         """
-        integral = self._debye_integral(x)
-        return (3 / x**3) * integral
+        return debye.d3(x)
     
     def _thermal_energy(self, V: float, T: float, params: dict) -> float:
         """
@@ -571,28 +549,7 @@ class Wolf15:
         """
         if T < 1e-6:
             return 0.0
-        
-        Theta = self._debye_temperature(V, params)
-        n = params['n']
-        
-        x_max = Theta / T
-        
-        # High temperature limit: C_V → 3nR (Dulong-Petit)
-        if x_max < 0.01:
-            return 3 * n * R_GAS
-        
-        # Debye T^3 law, the large-x limit of the integral below
-        if x_max > 100:
-            return 12 * np.pi**4 / 5 * n * R_GAS / x_max**3
-        
-        # Numerical integration
-        n_points = 1000
-        x = np.linspace(1e-10, x_max, n_points)
-        exp_x = np.exp(x)
-        integrand = x**4 * exp_x / (exp_x - 1)**2
-        integral = np.trapezoid(integrand, x)
-        
-        return 9 * n * R_GAS * (T / Theta)**3 * integral
+        return debye.heat_capacity(self._debye_temperature(V, params) / T, params['n'])
     
     def _isothermal_bulk_modulus_single(self, V: float, T: float, params: dict) -> float:
         """
@@ -697,24 +654,9 @@ class Wolf15:
             Molar entropy [J/(mol·K)]
         """
         S0 = params['S0']
-        
         if T < 1e-6:
             return S0
-        
-        Theta = self._debye_temperature(V, params)
-        n = params['n']
-        
-        x = Theta / T
-        
-        if x > 100:
-            return 4 * np.pi**4 / 5 * n * R_GAS / x**3 + S0
-        
-        # Debye entropy
-        D3 = self._debye_function_D3(x)
-        
-        S_Debye = n * R_GAS * (4 * D3 - 3 * np.log(1 - np.exp(-x)))
-        
-        return S_Debye + S0
+        return debye.entropy(self._debye_temperature(V, params) / T, params['n']) + S0
     
     def _internal_energy_single(self, V: float, T: float, params: dict) -> float:
         """
@@ -1182,7 +1124,7 @@ class Sakai16:
         V0_cell = 164.22e-30  # m³/cell
 
         self.params = {
-            'U0': 12021.046933063772,                            # J/mol  (G-continuity at brg-ppv-liq TP)
+            'U0': 12021.04706522217,                             # J/mol  (G-continuity at brg-ppv-liq TP)
             'S0': -0.6983071971965842,                          # J/(mol·K)  (ΔS_ppv→brg > 1 J/(mol·K) on O&O boundary)
             'V0': V0_cell * N_AVOGADRO / self.Z,                # m³/mol
             'K0': 205.4e9,                                      # Pa
@@ -1280,17 +1222,7 @@ class Sakai16:
         float
             Value of the Debye integral
         """
-        if x_max < 0.01:
-            return x_max**3 / 3
-        
-        if x_max > 100:
-            return np.pi**4 / 15
-        
-        n_points = 1000
-        z = np.linspace(0, x_max, n_points)
-        z[0] = 1e-10
-        integrand = z**3 / (np.exp(z) - 1)
-        return np.trapezoid(integrand, z)
+        return debye.integral(x_max)
     
     def _debye_function_D3(self, x: float) -> float:
         """
@@ -1306,8 +1238,7 @@ class Sakai16:
         float
             D_3(x) value
         """
-        integral = self._debye_integral(x)
-        return (3 / x**3) * integral
+        return debye.d3(x)
     
     def _thermal_energy(self, V: float, T: float) -> float:
         """
@@ -1548,27 +1479,7 @@ class Sakai16:
         """
         if T < 1e-6:
             return 0.0
-        
-        Theta = self._debye_temperature(V)
-        n = self.params['n']
-        
-        x_max = Theta / T
-        
-        # High temperature limit: C_V → 3nR (Dulong-Petit)
-        if x_max < 0.01:
-            return 3 * n * R_GAS
-        
-        # Debye T^3 law, the large-x limit of the integral below
-        if x_max > 100:
-            return 12 * np.pi**4 / 5 * n * R_GAS / x_max**3
-        
-        n_points = 1000
-        z = np.linspace(1e-10, x_max, n_points)
-        exp_z = np.exp(z)
-        integrand = z**4 * exp_z / (exp_z - 1)**2
-        integral = np.trapezoid(integrand, z)
-        
-        return 9 * n * R_GAS * (T / Theta)**3 * integral
+        return debye.heat_capacity(self._debye_temperature(V) / T, self.params['n'])
     
     def _isothermal_bulk_modulus(self, V: float, T: float) -> float:
         """
@@ -1661,22 +1572,9 @@ class Sakai16:
             Molar entropy [J/(mol·K)]
         """
         S0 = self.params['S0']
-        
         if T < 1e-6:
             return S0
-        
-        Theta = self._debye_temperature(V)
-        n = self.params['n']
-        
-        x = Theta / T
-        
-        if x > 100:
-            return 4 * np.pi**4 / 5 * n * R_GAS / x**3 + S0
-        
-        D3 = self._debye_function_D3(x)
-        S_Debye = n * R_GAS * (4 * D3 - 3 * np.log(1 - np.exp(-x)))
-        
-        return S_Debye + S0
+        return debye.entropy(self._debye_temperature(V) / T, self.params['n']) + S0
     
     def _internal_energy_molar(self, V: float, T: float) -> float:
         """
@@ -2968,7 +2866,7 @@ class Wolf18:
         # S0: ΔS_fus(orthoen to liquid) = 41.99 J/(mol·K) at 1 bar, 1831 K
         # (Stebbins et al. 1984). U0: G_liq = G_brg at the brg-ppv-liquid
         # triple point (155.6751 GPa, 6167.87 K).
-        self.U0 = 3822827.3768886486  # J/mol
+        self.U0 = 3822827.484279515  # J/mol
         self.S0 = 446.40774494571957  # J/(mol·K)
 
         # Unit conversion factor: GPa·Å³/atom → J/kg
