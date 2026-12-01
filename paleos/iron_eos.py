@@ -685,7 +685,7 @@ class Dorogokupets17:
         S0 = self.params['S0']
 
         if T < 1e-6:
-            return 0.0
+            return self.params['S0'] / ATOMIC_MASS_FE
         
         n = self.params['n']
         Theta = self._einstein_temperature(V)
@@ -1284,7 +1284,7 @@ class Miozzi20:
         S0 = self.params['S0']
 
         if T < 1e-6:
-            return 0.0
+            return self.params['S0'] / ATOMIC_MASS_FE
         
         theta_D = self._debye_temperature(V)
         n = self.params['n']
@@ -2160,7 +2160,7 @@ class Hakim18:
         S0 = self.params['S0']
 
         if T < 1e-6:
-            return 0.0
+            return self.params['S0'] / ATOMIC_MASS_FE
         
         Theta = self._einstein_temperature(V)
         x = self._adjusted_x(V)
