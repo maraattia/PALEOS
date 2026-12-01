@@ -3276,7 +3276,9 @@ def P_lpcen_hpcen(T: float) -> float:
     
     Emanates from the pyroxene triple point toward lower T. At fixed
     P above the triple point, this gives the low-T boundary between
-    LP-CEn (below, i.e. lower T) and HP-CEn (above, i.e. higher T).
+    LP-CEn (below, i.e., lower T) and HP-CEn (above, i.e., higher T).
+
+    Below 300 K the same slope is kept. At 100 K the line then lies 0.08 GPa above its 300 K pressure, about one cell of a 150 ppd table, while dS/dV of the two EoS falls to 0.26 of the slope.
     
     Parameters
     ----------
@@ -3351,6 +3353,8 @@ def P_brg_ppv(T: float) -> float:
     
     From Ono & Oganov (2005):
     P(T) = 130 + 0.0070 (T - 2500)
+
+    Below 300 K the same slope is kept. At 100 K the line then lies 1.4 GPa below its 300 K pressure, about one cell of a 150 ppd table, while dS/dV of the two EoS falls to 0.47 of the slope.
     
     Parameters
     ----------

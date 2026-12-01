@@ -3,7 +3,7 @@ PALEOS Equations of State for H₂O
 
 This module contains the implementation of the AQUA equation of state for
 water (Haldemann et al. 2020) relevant to planetary interiors, covering the
-full pressure-temperature range from 0.1 Pa to 400 TPa and 150 to 10⁵ K.
+full pressure-temperature range from 0.1 Pa to 400 TPa and 100 to 10⁵ K.
 
 The AQUA EoS is a composite, tabulated description of H₂O assembled from
 seven underlying equations of state covering all major thermodynamic phases:

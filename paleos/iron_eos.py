@@ -4099,7 +4099,7 @@ def T_alpha_epsilon(P: float) -> float:
     Equation (10) from BICEPS paper (Dorogokupets et al. 2017, Fig. 1):
     T_αε(P) = 820 + (300 - 820)((P - 7.3 GPa)/(15.8 GPa - 7.3 GPa))
     
-    Valid for 7.3 GPa ≤ P ≤ 15.8 GPa.
+    Valid for 7.3 GPa ≤ P ≤ 15.8 GPa. Below 300 K, ``get_iron_phase`` holds the boundary at 15.8 GPa.
     
     Parameters
     ----------
