@@ -13,6 +13,7 @@ M = fe.ATOMIC_MASS_FE  # kg/mol
 
 # (phase whose EoS is evaluated, P [Pa], T [K]). The phase need not be stable there.
 POINTS = [
+    ("solid-alpha", 1e5, 100.0), ("solid-alpha", 10e9, 100.0), ("solid-epsilon", 20e9, 100.0), ("solid-epsilon", 1e12, 100.0),
     ("solid-alpha", 1e5, 300.0), ("solid-alpha", 1e9, 800.0), ("solid-delta", 1e9, 1750.0),
     ("solid-gamma", 5e9, 1500.0), ("solid-gamma", 20e9, 2000.0),
     ("solid-epsilon", 50e9, 1500.0), ("solid-epsilon", 100e9, 2500.0),
@@ -107,7 +108,7 @@ def test_entropy_falls_with_pressure_in_the_blend_window(iron_phases):
     """Inside 210 to 410 GPa the blend misses the Maxwell relations, but (ds/dP)_T must keep the sign set by alpha > 0 below melting."""
     eos = iron_phases["solid-epsilon"]
     for P in np.linspace(212e9, 408e9, 12):
-        for T in np.linspace(300.0, fe.T_melt_Fe(P) * 0.995, 8):
+        for T in np.linspace(100.0, fe.T_melt_Fe(P) * 0.995, 9):
             assert d_dP(eos.specific_entropy, P, T) < 0.0, (P, T)
 
 
@@ -126,7 +127,7 @@ def test_liquid_alpha_is_positive_over_the_table_box():
     """Two-phase tables need the liquid at every (P, T) of the iron tables, also below melting."""
     liquid = fe.Luo24()
     for P in np.logspace(5, 14, 19):
-        for T in np.logspace(np.log10(300.0), 5, 9):
+        for T in np.logspace(2, 5, 10):
             assert liquid.thermal_expansion(P, T) > 0.0, (P, T)
 
 

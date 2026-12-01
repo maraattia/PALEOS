@@ -1,7 +1,7 @@
 """
 The table rules of paleos/checks.py, applied to coarse grids built the way the generators build the published tables.
 
-Every generator runs check_table_consistency before writing. These tests run the same check on coarse grids over the iron and MgSiO3 table boxes (8 and 6 points per decade, to keep the suite fast). The sign, stability, and identity rules bite at any resolution, but the difference rules (alpha, cp, first_law) widen their tolerance with the grid step, so here they only catch gross errors. The full-resolution check at release is stricter.
+Every generator runs check_table_consistency before writing. These tests run the same check on coarse grids over the iron and MgSiO3 table boxes (8 points per decade, to keep the suite fast). At 6 points per decade the MgSiO3 stencil straddles the steep liquid near its low-pressure spinodal. The sign, stability, and identity rules bite at any resolution, but the difference rules (alpha, cp, first_law) widen their tolerance with the grid step, so here they only catch gross errors. The full-resolution check at release is stricter.
 """
 
 import numpy as np
@@ -30,7 +30,7 @@ def iron_rows():
     wrapper = fe.IronEoS()
     rows = []
     for P in log_grid(1e5, 1e14, 8):
-        for T in log_grid(300.0, 1e5, 8):
+        for T in log_grid(100.0, 1e5, 8):
             phase = wrapper.phase(P, T)
             eos = wrapper._phase_eos_map[phase]
             if phase == 'liquid' and not eos.in_scope(P, T):
@@ -45,14 +45,14 @@ def test_iron_table_rules(iron_rows):
 
 def test_mgsio3_table_rules(mgsio3_phases):
     rows = []
-    for P in log_grid(1e5, 1e14, 6):
-        for T in log_grid(300.0, 1e5, 6):
+    for P in log_grid(1e5, 1e14, 8):
+        for T in log_grid(100.0, 1e5, 8):
             phase = mg.get_mgsio3_phase(P, T)
             try:
                 rows.append(row(mgsio3_phases[phase], phase, P, T))
             except (RuntimeError, ValueError):
                 continue  # the generator omits points where the liquid EoS has no solution
-    check_table_consistency(rows, "MgSiO3, 6 points per decade")
+    check_table_consistency(rows, "MgSiO3, 8 points per decade")
 
 
 def test_the_rules_catch_an_alpha_off_its_density(iron_rows):

@@ -1,7 +1,7 @@
 """
 Entropy and Gibbs energy across the iron phase boundaries.
 
-The reference constants (U0, S0) are set so that entropy rises on heating across every solid boundary and on melting, and so that fcc, hcp, and liquid share one Gibbs energy at their triple point (98.5 GPa, 3712 K). Hakim18 U0 and S0 are fitted so that hcp and liquid share G along the melting curve from 410 GPa to 1.3 TPa. The analytic boundaries and the EoS of each phase come from separate fits, so the Clausius-Clapeyron test allows a factor of 2.5 either way on the solid lines and 3 on the hcp branch of the melting curve up to 1.3 TPa. The strict expected failures record known inconsistencies.
+The reference constants (U0, S0) are set so that entropy rises on heating across every solid boundary and on melting, and so that fcc, hcp, and liquid share one Gibbs energy at their triple point (98.5 GPa, 3712 K). Hakim18 U0 and S0 are fitted so that hcp and liquid share G along the melting curve from 410 GPa to 1.3 TPa. The analytic boundaries and the EoS of each phase come from separate fits, so the Clausius-Clapeyron test allows a factor of 2.5 either way on the solid lines and 3 on the hcp branch of the melting curve up to 1.3 TPa. Below 300 K, where the alpha-epsilon line of Dorogokupets et al. (2017) ends, the phase map holds that line at 15.8 GPa. The strict expected failures record known inconsistencies.
 """
 
 from dataclasses import dataclass
@@ -74,6 +74,12 @@ def test_phase_map_heating_order(b):
         T = b.T_of_P(P)
         assert fe.get_iron_phase(P, T - 1.0) == b.low, (P, T)
         assert fe.get_iron_phase(P, T + 1.0) == b.high, (P, T)
+
+
+def test_alpha_epsilon_line_stays_at_15_8_gpa_below_300_k():
+    for T in np.linspace(100.0, 299.0, 12):
+        assert fe.get_iron_phase(15.79e9, T) == "solid-alpha", T
+        assert fe.get_iron_phase(15.81e9, T) == "solid-epsilon", T
 
 
 def with_xfails(xfails):

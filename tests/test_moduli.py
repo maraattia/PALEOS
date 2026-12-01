@@ -67,7 +67,7 @@ def test_slb_shear_modulus_is_g0_at_the_reference_state(key):
 
 
 MODULI = ("isothermal_bulk_modulus", "adiabatic_bulk_modulus", "shear_modulus")
-WRAPPER_POINTS = [("iron", 1e5, 300.0), ("iron", 1e9, 1750.0), ("iron", 5e9, 1500.0), ("iron", 300e9, 4000.0),
+WRAPPER_POINTS = [("iron", 1e5, 100.0), ("iron", 20e9, 100.0), ("mgsio3", 1e5, 100.0), ("mgsio3", 130e9, 100.0), ("iron", 1e5, 300.0), ("iron", 1e9, 1750.0), ("iron", 5e9, 1500.0), ("iron", 300e9, 4000.0),
                   ("iron", 300e9, 7000.0), ("mgsio3", 1e5, 300.0), ("mgsio3", 5e9, 1500.0), ("mgsio3", 10e9, 1200.0),
                   ("mgsio3", 50e9, 2000.0), ("mgsio3", 200e9, 3000.0), ("mgsio3", 25e9, 4000.0)]
 
