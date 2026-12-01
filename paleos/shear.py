@@ -4,7 +4,7 @@ Unrelaxed (infinite-frequency) shear modulus of the iron and MgSiO3 phases.
 This is the shear modulus of a Maxwell or Andrade body. In liquids the relaxed modulus is zero, and the unrelaxed one below is what a viscoelastic model needs. The MgSiO3 and liquid functions take the density of the PALEOS phase, so their modulus follows the PALEOS volume. Solid iron takes its reference modulus at the PALEOS pressure on the SLB 300 K isotherm and uses the density only in its thermal term. Every function returns Pa.
 
 - MgSiO3 solids: finite-strain cold term and Debye thermal term of Stixrude & Lithgow-Bertelloni (2005, Eqs. 33, 41, 46, and 47), with the Stixrude & Lithgow-Bertelloni (2024) parameters of each phase (their own V0, K0, and K0') at the PALEOS volume.
-- Solid iron: the Nadal & Le Poac (2003) model, softening toward the PALEOS melting curve (Anzellini et al. 2013), with its 0 K modulus set so that it returns the Stixrude & Lithgow-Bertelloni (2024) modulus on their 300 K isotherm. With f = 0.112 from Martorell et al. (2013), zeta = 0.0812 fits their ab initio hcp moduli at 360 GPa (Table S1) in homologous temperature T/T_m with an rms misfit of 17 GPa, so their strong softening above 0.96 T_m falls just below the PALEOS melting curve. At 360 GPa the model gives 547 and 292 GPa at 2000 and 5400 K, against 553 and 320 GPa. Below 300 K, where the Nadal & Le Poac form stays linear in T, dG/dT follows the Debye heat capacity to zero at 0 K (the Varshni 1970 shape).
+- Solid iron: the Nadal & Le Poac (2003) model, softening toward the PALEOS melting curve (Anzellini et al. 2013), with its 0 K modulus set so that it returns the Stixrude & Lithgow-Bertelloni (2024) modulus on their 300 K isotherm. With f = 0.112 from Martorell et al. (2013), zeta = 0.0812 fits their ab initio hcp moduli at 360 GPa (Table S1) in homologous temperature T/T_m with an rms misfit of 17 GPa, so their strong softening above 0.96 T_m falls just below the PALEOS melting curve. At 360 GPa the model gives 547 and 292 GPa at 2000 and 5400 K, against 553 and 320 GPa. Below 300 K, where the Nadal & Le Poac form stays linear in T, the SLB Debye softening takes over, matching the alpha-Fe moduli of Rayne & Chandrasekhar (1961), with a smooth handover between 300 and 500 K.
 - Liquid iron: 0.712 times the hcp cold-curve modulus at the liquid density plus 6.02 MPa/K, a fit to the infinite-frequency moduli of Xian et al. (2019, Table S2) over 9.5 to 13.3 g/cm3 and 4300 to 10000 K (rms 7.4 GPa).
 - Liquid MgSiO3: the shear modulus of MgSiO3 glass at the same density, 31.94 GPa (rho / 3000 kg/m3)^1.904, a fit to the first-principles glass moduli of Ghosh et al. (2014, Table S2) over 3.0 to 7.0 g/cm3. The glass stands in for the unrelaxed melt (Dingwell & Webb 1989). Below 3.0 g/cm3 the modulus stays at its 3.0 g/cm3 value, which lies nearer the 41.1 GPa measured for the glass at ambient conditions (Sanchez-Valle & Bass 2010) than the extrapolated fit.
 
@@ -20,6 +20,7 @@ from . import debye
 K_B = 1.380649e-23  # J/K
 N_A = 6.02214076e23  # 1/mol
 T_REF = 300.0  # K, reference temperature of the SLB thermal term
+_T_HANDOVER = 500.0  # K, solid iron leaves the SLB thermal term for Nadal & Le Poac by here
 
 _M_FE = 55.845e-3  # kg/mol
 _M_MGSIO3 = (24.305 + 28.0855 + 3 * 15.9994) * 1e-3  # kg/mol
@@ -96,16 +97,9 @@ def _debye_temperature(key, f):
     return theta0 * np.sqrt(nu2), nu2
 
 
-def slb_shear_modulus(key, rho, T):
-    """
-    Shear modulus [Pa] of SLB phase `key` at density rho [kg/m3] and temperature T [K].
-
-    G = G_cold(f) - eta_S [E_th(T) - E_th(300 K)] / V (SLB 2005, Eqs. 33, 41, 46, and 47), with the sign of eta_S of BurnMan (`eos/slb.py`), which corrects a typo in Eq. 46. NaN in three cases: beyond the peak strain of the cold term, where nu^2 <= 0 (outside the Debye temperature expansion), and where G <= 0 (no mechanically stable crystal).
-    """
+def _slb_thermal_softening(key, f, rho, T):
+    """eta_S [E_th(T) - E_th(300 K)] / V [Pa] of SLB phase `key` at strain f and density rho (SLB 2005, Eqs. 41, 46, and 47), NaN where nu^2 <= 0."""
     _, _, _, _, g0, q0, _, _, eta0, n = SLB[key]
-    f, x = _strain(key, rho)
-    if f > peak_strain(key):
-        return np.nan
     theta, nu2 = _debye_temperature(key, f)
     if not nu2 > 0:
         return np.nan
@@ -114,7 +108,19 @@ def slb_shear_modulus(key, rho, T):
     gamma = (2.0 * f + 1.0) * (a1 + a2 * f) / (6.0 * nu2)
     eta_s = -gamma + (2.0 * f + 1.0) ** 2 * (g0 + eta0) / nu2
     V = FORMULA_MASS[key] / rho
-    G = _cold(key, f) - eta_s * (_debye_energy(T, theta, n) - _debye_energy(T_REF, theta, n)) / V
+    return eta_s * (_debye_energy(T, theta, n) - _debye_energy(T_REF, theta, n)) / V
+
+
+def slb_shear_modulus(key, rho, T):
+    """
+    Shear modulus [Pa] of SLB phase `key` at density rho [kg/m3] and temperature T [K].
+
+    G = G_cold(f) - eta_S [E_th(T) - E_th(300 K)] / V (SLB 2005, Eqs. 33, 41, 46, and 47), with the sign of eta_S of BurnMan (`eos/slb.py`), which corrects a typo in Eq. 46. NaN in three cases: beyond the peak strain of the cold term, where nu^2 <= 0 (outside the Debye temperature expansion), and where G <= 0 (no mechanically stable crystal).
+    """
+    f, x = _strain(key, rho)
+    if f > peak_strain(key):
+        return np.nan
+    G = _cold(key, f) - _slb_thermal_softening(key, f, rho, T)
     return G if G > 0 else np.nan
 
 
@@ -141,7 +147,7 @@ def solid_iron_shear_modulus(key, P, T, rho):
     """
     Shear modulus [Pa] of solid iron phase `key` ('fea', 'feg', or 'fee') at pressure P [Pa], temperature T [K], and density rho [kg/m3].
 
-    Nadal & Le Poac (2003), as written by Banerjee (2005, arXiv:cond-mat/0512466, Eqs. 10 and 11): G = [G0(P) (1 - T/T_m) + rho k_B T / (C m)] / J(T/T_m), with C = (6 pi^2)^(2/3) f^2 / 3, m the atomic mass, and T_m the PALEOS melting curve. The 0 K modulus G0(P) is set so that G equals the SLB modulus on its 300 K isotherm at 300 K, with the SLB density there. That form is linear in T at low T, while dG/dT must vanish at 0 K. Below 300 K, G therefore follows the Varshni (1970) shape, G(300 K) + G'(300 K) [E(T) - E(300 K)] / C_V(300 K), with E and C_V the Debye thermal energy and heat capacity at the SLB Debye temperature of the PALEOS density, so G and dG/dT are continuous at 300 K.
+    Nadal & Le Poac (2003), as written by Banerjee (2005, arXiv:cond-mat/0512466, Eqs. 10 and 11): G = [G0(P) (1 - T/T_m) + rho k_B T / (C m)] / J(T/T_m), with C = (6 pi^2)^(2/3) f^2 / 3, m the atomic mass, and T_m the PALEOS melting curve. The 0 K modulus G0(P) is set so that G equals the SLB modulus on its 300 K isotherm at 300 K, with the SLB density there. That form is linear in T at low T, while dG/dT must vanish at 0 K, and its slope at 300 K is too steep for alpha-Fe (-0.032 GPa/K at 1 bar, against -0.021 GPa/K from the single-crystal constants of Rayne & Chandrasekhar 1961). Below 300 K, G is therefore the 300 K value minus the SLB Debye softening eta_S [E_th(T) - E_th(300 K)] / V at the PALEOS density, which reproduces the measured rise of the alpha-Fe modulus to 0.6 percentage points down to 4.2 K. A smoothstep weight hands over to Nadal & Le Poac between 300 and 500 K, so G and dG/dT are continuous.
     """
     from .iron_eos import T_melt_Fe
 
@@ -156,15 +162,17 @@ def solid_iron_shear_modulus(key, P, T, rho):
         t = min(T / T_m, _T_HAT_MAX)
         return (G0 * (1.0 - t) + rho * K_B * T / (C * m)) / _np_J(t)
 
-    if T >= T_REF:
+    if T >= _T_HANDOVER:
         return nadal_le_poac(T)
-    theta, _ = _debye_temperature(key, _strain(key, rho)[0])
-    if not theta > 0:
+    softening = _slb_thermal_softening(key, _strain(key, rho)[0], rho, T)
+    if not np.isfinite(softening):
         return nadal_le_poac(T)
-    h = 1e-3 * T_REF
-    slope = (nadal_le_poac(T_REF + h) - nadal_le_poac(T_REF - h)) / (2.0 * h)
-    energy = (debye.thermal_energy(T, theta / T, 1) - debye.thermal_energy(T_REF, theta / T_REF, 1)) / debye.heat_capacity(theta / T_REF, 1)
-    return nadal_le_poac(T_REF) + slope * energy
+    G_slb = nadal_le_poac(T_REF) - softening
+    if T <= T_REF:
+        return G_slb
+    s = (T - T_REF) / (_T_HANDOVER - T_REF)
+    w = s * s * (3.0 - 2.0 * s)
+    return (1.0 - w) * G_slb + w * nadal_le_poac(T)
 
 
 def liquid_iron_shear_modulus(rho, T):
