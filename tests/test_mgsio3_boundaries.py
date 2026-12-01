@@ -47,14 +47,14 @@ SOLID_BOUNDARIES = [
              _T_EN_HPCEN_MELT - 5.0, clapeyron_factor=2.5),
     Boundary("ppv-brg", "solid-ppv", "solid-brg", mg.P_brg_ppv, 300.0, mg._T_TRIPLE_MGSIO3 - 5.0),
 ]
-# The fits extrapolated below 300 K keep their slope while dS/dV of the EoS falls toward its 0 K value.
+# Below 300 K the fits keep their slope, while dS/dV of the EoS falls toward its 0 K value.
 COLD_BOUNDARIES = [
     Boundary("lpcen-hpcen-below-300K", "solid-lpcen", "solid-hpcen", mg.P_lpcen_hpcen, 100.0, 300.0),
     Boundary("ppv-brg-below-300K", "solid-ppv", "solid-brg", mg.P_brg_ppv, 100.0, 300.0),
 ]
 COLD_CLAPEYRON = {
-    "lpcen-hpcen-below-300K": "dS/dV of the pyroxene EoS falls to 0.26 of the constant line slope at 100 K",
-    "ppv-brg-below-300K": "dS/dV of the brg and ppv EoS falls to 0.47 of the constant line slope at 100 K",
+    "lpcen-hpcen-below-300K": "the line keeps its 300 K slope while dS/dV of the pyroxene EoS goes to 0 with T (0.26 of the slope at 100 K)",
+    "ppv-brg-below-300K": "the line keeps its 300 K slope while dS/dV of the brg and ppv EoS falls to 0.47 of it at 100 K",
 }
 ALL_BOUNDARIES = SOLID_BOUNDARIES + COLD_BOUNDARIES
 IDS = [b.name for b in ALL_BOUNDARIES]

@@ -33,7 +33,7 @@ def test_debye_terms_are_continuous_at_the_t3_switch(build):
     _, theta, cv, s, V0 = build()
     V = 0.6 * V0
     Th = theta(V)
-    s_th = lambda V, T: s(V, T) - s(V, Th / 1e4)  # the T^3 term is 1e-12 of its x = 100 value there
+    s_th = lambda V, T: s(V, T) - s(V, Th / 1e4)  # the T^3 term is 1e-6 of its x = 100 value there
     lo, hi = Th / 100.01, Th / 99.99
     assert cv(V, lo) == pytest.approx(cv(V, hi), rel=1e-3)
     assert s_th(V, lo) == pytest.approx(s_th(V, hi), rel=1e-3)

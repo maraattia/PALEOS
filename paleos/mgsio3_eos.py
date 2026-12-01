@@ -3278,7 +3278,7 @@ def P_lpcen_hpcen(T: float) -> float:
     P above the triple point, this gives the low-T boundary between
     LP-CEn (below, i.e., lower T) and HP-CEn (above, i.e., higher T).
 
-    Below 300 K the same slope is kept. At 100 K the line then lies 0.08 GPa above its 300 K pressure, about one cell of a 150 ppd table, while dS/dV of the two EoS falls to 0.26 of the slope.
+    Below 300 K the same slope is kept. At 100 K the line then lies 0.08 GPa above its 300 K pressure, about one cell of a 150 ppd table. The constant slope departs from the 0 K limit dP/dT = 0 that dS/dV of the two EoS follows (0.26 of the slope at 100 K).
     
     Parameters
     ----------
@@ -3354,7 +3354,7 @@ def P_brg_ppv(T: float) -> float:
     From Ono & Oganov (2005):
     P(T) = 130 + 0.0070 (T - 2500)
 
-    Below 300 K the same slope is kept. At 100 K the line then lies 1.4 GPa below its 300 K pressure, about one cell of a 150 ppd table, while dS/dV of the two EoS falls to 0.47 of the slope.
+    Below 300 K the same slope is kept. At 100 K the line then lies 1.4 GPa below its 300 K pressure, about one cell of a 150 ppd table. dS/dV of the two EoS falls to 0.47 of the slope at 100 K and levels off near 0.45, because the postperovskite S0 of -0.698 J/(mol K) leaves a finite dS at 0 K.
     
     Parameters
     ----------
