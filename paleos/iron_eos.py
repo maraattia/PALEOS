@@ -4099,7 +4099,7 @@ def T_alpha_epsilon(P: float) -> float:
     Equation (10) from BICEPS paper (Dorogokupets et al. 2017, Fig. 1):
     T_αε(P) = 820 + (300 - 820)((P - 7.3 GPa)/(15.8 GPa - 7.3 GPa))
     
-    Valid for 7.3 GPa ≤ P ≤ 15.8 GPa. Below 300 K, ``get_iron_phase`` holds the boundary at 15.8 GPa.
+    Fitted for 7.3 GPa ≤ P ≤ 15.8 GPa. Below 300 K the line continues at the same slope, to 19.1 GPa at 100 K, where the Gibbs energies of the alpha and epsilon EoS cross at 25.6 GPa.
     
     Parameters
     ----------
@@ -4200,8 +4200,10 @@ def get_iron_phase(P: float, T: float) -> str:
     # Calculate γ-ε boundary
     T_ge = T_gamma_epsilon(P)
     
-    # Above α-ε transition range (P > 15.8 GPa)
+    # Above 15.8 GPa: the α-ε line continues there below 300 K, then γ-ε
     if P_GPa > 15.8:
+        if T < T_alpha_epsilon(P):
+            return 'solid-alpha'
         if T < T_ge:
             return 'solid-epsilon'
         else:

@@ -1,7 +1,7 @@
 """
 Entropy and Gibbs energy across the iron phase boundaries.
 
-The reference constants (U0, S0) are set so that entropy rises on heating across every solid boundary and on melting, and so that fcc, hcp, and liquid share one Gibbs energy at their triple point (98.5 GPa, 3712 K). Hakim18 U0 and S0 are fitted so that hcp and liquid share G along the melting curve from 410 GPa to 1.3 TPa. The analytic boundaries and the EoS of each phase come from separate fits, so the Clausius-Clapeyron test allows a factor of 2.5 either way on the solid lines and 3 on the hcp branch of the melting curve up to 1.3 TPa. Below 300 K, where the alpha-epsilon line of Dorogokupets et al. (2017) ends, the phase map holds that line at 15.8 GPa. The strict expected failures record known inconsistencies.
+The reference constants (U0, S0) are set so that entropy rises on heating across every solid boundary and on melting, and so that fcc, hcp, and liquid share one Gibbs energy at their triple point (98.5 GPa, 3712 K). Hakim18 U0 and S0 are fitted so that hcp and liquid share G along the melting curve from 410 GPa to 1.3 TPa. The analytic boundaries and the EoS of each phase come from separate fits, so the Clausius-Clapeyron test allows a factor of 2.5 either way on the solid lines and 3 on the hcp branch of the melting curve up to 1.3 TPa. The alpha-epsilon line of Dorogokupets et al. (2017) reaches 300 K at 15.8 GPa and continues at the same slope to 100 K, the floor of the tables. The strict expected failures record known inconsistencies.
 """
 
 from dataclasses import dataclass
@@ -17,6 +17,8 @@ M = fe.ATOMIC_MASS_FE  # kg/mol
 P_TRIPLE, T_TRIPLE = 98.5e9, 3712.0
 # The delta field closes where the delta-gamma line meets the melting curve.
 P_DELTA_MAX = brentq(lambda P: fe.T_delta_gamma(P) - fe.T_melt_Fe(P), 1e9, 5.2e9)
+# The alpha-epsilon line reaches the 100 K floor of the tables here.
+P_ALPHA_EPSILON_100K = brentq(lambda P: fe.T_alpha_epsilon(P) - 100.0, 7.3e9, 25e9)
 # Melting pressures up to the 1e5 K top of the tables.
 MELT_PRESSURES = np.logspace(5, np.log10(4e13), 161)
 
@@ -39,7 +41,7 @@ class Boundary:
 SOLID_BOUNDARIES = [
     Boundary("alpha-gamma", "solid-alpha", "solid-gamma", fe.T_alpha_gamma, 1e5, 7.3e9),
     Boundary("gamma-delta", "solid-gamma", "solid-delta", fe.T_delta_gamma, 1e5, P_DELTA_MAX),
-    Boundary("alpha-epsilon", "solid-alpha", "solid-epsilon", fe.T_alpha_epsilon, 7.3e9, 15.8e9),
+    Boundary("alpha-epsilon", "solid-alpha", "solid-epsilon", fe.T_alpha_epsilon, 7.3e9, P_ALPHA_EPSILON_100K),
     Boundary("epsilon-gamma", "solid-epsilon", "solid-gamma", fe.T_gamma_epsilon, 7.3e9, P_TRIPLE),
 ]
 IDS = [b.name for b in SOLID_BOUNDARIES]
@@ -76,12 +78,6 @@ def test_phase_map_heating_order(b):
         assert fe.get_iron_phase(P, T + 1.0) == b.high, (P, T)
 
 
-def test_alpha_epsilon_line_stays_at_15_8_gpa_below_300_k():
-    for T in np.linspace(100.0, 299.0, 12):
-        assert fe.get_iron_phase(15.79e9, T) == "solid-alpha", T
-        assert fe.get_iron_phase(15.81e9, T) == "solid-epsilon", T
-
-
 def with_xfails(xfails):
     return [pytest.param(b, id=b.name, marks=[pytest.mark.xfail(strict=True, raises=AssertionError, reason=xfails[b.name])]
                          if b.name in xfails else []) for b in SOLID_BOUNDARIES]
@@ -97,7 +93,7 @@ def test_entropy_rises_on_heating(b, iron_phases):
 
 
 CLAPEYRON_XFAIL = {
-    "alpha-epsilon": "dS/dV is 0.28 to 1.54 times the slope of the alpha-epsilon line",
+    "alpha-epsilon": "dS/dV is 0.29 to 1.83 times the slope of the alpha-epsilon line, which continues below 300 K",
 }
 
 
