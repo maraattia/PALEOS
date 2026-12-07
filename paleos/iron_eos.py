@@ -453,7 +453,7 @@ class Dorogokupets17:
             return self._total_pressure(V, T) - P
         
         try:
-            V = brentq(pressure_residual, V_min, V_max, xtol=1e-12)
+            V = brentq(pressure_residual, V_min, V_max, xtol=1e-15, rtol=1e-12)
             return V
         except ValueError:
             raise RuntimeError(
@@ -1229,7 +1229,7 @@ class Miozzi20:
         V_max = 2.0 * V0
         
         try:
-            V_solution = brentq(pressure_diff, V_min, V_max, xtol=1e-12)
+            V_solution = brentq(pressure_diff, V_min, V_max, xtol=1e-15, rtol=1e-12)
             return V_solution
         except ValueError:
             raise RuntimeError(
@@ -1909,7 +1909,7 @@ class Hakim18:
             return self._total_pressure(V, T) - P
         
         try:
-            V = brentq(pressure_residual, V_min, V_max, xtol=1e-12)
+            V = brentq(pressure_residual, V_min, V_max, xtol=1e-15, rtol=1e-12)
             return V
         except ValueError:
             raise RuntimeError(
@@ -3536,14 +3536,14 @@ class Ichikawa20:
             return self._total_pressure(V, T) - P
         
         try:
-            V = brentq(pressure_residual, V_min, V_max, xtol=1e-12)
+            V = brentq(pressure_residual, V_min, V_max, xtol=1e-15, rtol=1e-12)
             return V
         except ValueError:
             # Expand search range and retry
             try:
                 V_min *= 0.1
                 V_max *= 10.
-                V = brentq(pressure_residual, V_min, V_max, xtol=1e-12)
+                V = brentq(pressure_residual, V_min, V_max, xtol=1e-15, rtol=1e-12)
                 return V
             except ValueError:
                 raise RuntimeError(
