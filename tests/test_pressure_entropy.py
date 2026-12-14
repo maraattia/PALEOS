@@ -112,3 +112,44 @@ def test_check_catches_a_broken_temperature(iron):
     problems = ps_table_problems(rows)
     assert any('[temperature_isobar]' in p or '[cp]' in p for p in problems)
     assert any('[nabla_ad]' in p for p in problems)
+
+
+def test_field_narrower_than_the_sampling(iron):
+    """At 5.05 GPa the delta-bcc field is under 1 K wide, inside one cell of the seed: both of its transitions are found."""
+    P = 5.050488e9
+    T, s, labels = seed(iron, P)
+    pieces = _segments(iron, P, T, s, labels)
+    delta = [p for p in pieces if p['kind'] == 'phase' and p['label'] == 'solid-delta-bcc']
+    assert len(delta) == 1 and delta[0]['T'][-1] - delta[0]['T'][0] < 1.0
+    assert all(np.all(np.diff(p['s']) > 0) for p in pieces if p['kind'] == 'phase')
+    assert [p['lo'] + '+' + p['hi'] for p in pieces if p['kind'] == 'band'][-2:] == [
+        'solid-gamma-fcc+solid-delta-bcc', 'solid-delta-bcc+liquid']
+    assert {r['kind'] for r in isobar(iron, P)} <= {'phase', 'band'}
+
+
+def test_band_slope_next_to_a_triple_point(iron):
+    """0.2 MPa above the alpha-gamma-epsilon triple point the epsilon field is 0.01 K wide; the slopes of both bands
+    still match the boundary fits of Dorogokupets et al. (2017)."""
+    from paleos.iron_eos import T_alpha_epsilon, T_gamma_epsilon
+    P, h = 7.300176e9, 1e-5
+    T, s, labels = seed(iron, P)
+    bands = {p['lo'] + '+' + p['hi']: p for p in _segments(iron, P, T, s, labels) if p['kind'] == 'band'}
+    for name, f in (('solid-alpha-bcc+solid-epsilon-hcp', T_alpha_epsilon), ('solid-epsilon-hcp+solid-gamma-fcc', T_gamma_epsilon)):
+        expected = np.log(f(P * (1 + h)) / f(P * (1 - h))) / np.log((1 + h) / (1 - h))
+        assert bands[name]['nabla_ad'] == pytest.approx(expected, rel=1e-5)
+
+
+def test_nodes_on_rounded_table_entropies(iron):
+    """The 9-digit table entropy of a node can lie on the other side of S than the EoS entropy there, so the root sits
+    just past the node the table points to. Nodes placed between the two values still converge."""
+    from paleos.pressure_entropy import _entropy
+    P = 151.938091e9
+    T, s, labels = seed(iron, P)
+    hcp = iron.eos('solid-epsilon-hcp')
+    rounded = np.array([float(f"{v:.8e}") for v in s])
+    pick = np.flatnonzero((np.array(labels) == 'solid-epsilon-hcp') & (rounded != s))[5:-5]
+    S = 0.5 * (s[pick] + rounded[pick])
+    rows = invert_isobar(iron, P, T, rounded, labels, S)
+    assert len(rows) == S.size and {r['kind'] for r in rows} == {'phase'}
+    for r in rows:
+        assert abs(_entropy(hcp, P, r['T']) - r['s']) <= 1e-10 * abs(r['s'])

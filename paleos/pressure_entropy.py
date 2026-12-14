@@ -130,37 +130,52 @@ def _phase_changes(material, P, T_a, T_b, label_a, label_b):
     labels = [label_a] + [material.phase(P, T) for T in T_sub[1:-1]] + [label_b]
     out = []
     for i in range(len(T_sub) - 1):
-        if labels[i] != labels[i + 1]:
-            T_tr = _transition(material, P, T_sub[i], T_sub[i + 1], labels[i])
+        # A field narrower than the sampling can sit inside one sub-interval, so continue until the label of its end
+        label, lo = labels[i], T_sub[i]
+        for _ in range(len(material.labels or ()) + 1):
+            if label == labels[i + 1]:
+                break
+            T_tr = _transition(material, P, lo, T_sub[i + 1], label)
             right = material.phase(P, T_tr * (1 + 4 * _REL_TOL_T))
-            out.append((T_tr, labels[i], right))
+            out.append((T_tr, label, right))
+            label, lo = right, T_tr * (1 + 4 * _REL_TOL_T)
+        else:
+            raise RuntimeError(f"phase changes between {T_sub[i]:.6f} and {T_sub[i + 1]:.6f} K at P = {P:.6e} Pa do not end in {labels[i + 1]}")
     return out
 
 
-def _dlnT_tr_dlnP(material, P, T_tr, label_lo, label_hi):
-    """Slope d ln T_tr / d ln P of a phase boundary, from bisected transition temperatures at P (1 +- 1e-6).
+def _dlnT_tr_dlnP(material, P, T_tr, label_lo, label_hi, width=1e-4):
+    """Slope d ln T_tr / d ln P of a phase boundary, from transition temperatures bisected at nearby pressures.
 
-    Central where the same two phases meet on both sides, one-sided next to a triple point, NaN if neither side has them.
+    The temperature bracket is at most +-width relative, half the narrower of the two neighbouring fields, so a field a
+    fraction of a kelvin wide next to a triple point still holds the bracket; the pressure step shrinks with it. Central
+    where the same two phases meet on both sides, one-sided next to a triple point, NaN if neither side has them.
     """
+    eps = min(1e-4, width)
+    dlnP = min(_DLNP, eps / 20)
     T_at = {0: T_tr}
     for sign in (-1, 1):
-        P_i = P * (1 + sign * _DLNP)
-        T_a, T_b = T_tr * (1 - 1e-4), T_tr * (1 + 1e-4)
+        P_i = P * (1 + sign * dlnP)
+        T_a, T_b = T_tr * (1 - eps), T_tr * (1 + eps)
         if material.phase(P_i, T_a) == label_lo and material.phase(P_i, T_b) == label_hi:
             T_at[sign] = _transition(material, P_i, T_a, T_b, label_lo)
     lo, hi = min(T_at), max(T_at)
     if lo == hi:
         return np.nan
-    return np.log(T_at[hi] / T_at[lo]) / np.log((1 + hi * _DLNP) / (1 + lo * _DLNP))
+    return np.log(T_at[hi] / T_at[lo]) / np.log((1 + hi * dlnP) / (1 + lo * dlnP))
 
 
-def _invert(eos, P, S, T_a, T_b, s_a, s_b):
-    """T in [T_a, T_b] with s(P, T) = S, or NaN if no root converges. Returns (T, s(T)).
+def _invert(eos, P, S, T_a, T_b, s_a, s_b, T_lo=None, T_hi=None):
+    """T with s(P, T) = S, or NaN if no root converges. Returns (T, s(T)).
+
+    The first guess interpolates between (T_a, s_a) and (T_b, s_b), the table nodes around S. The solve brackets
+    [T_lo, T_hi], by default the same nodes; the caller widens it by a node on each side, since the 9-digit table
+    entropy can put a node value on the wrong side of S.
 
     Newton steps in ln T use (d ln T / dS)_P = 1 / C_P. A step that leaves the bracket, or that does not halve the previous one, is replaced by bisection (rtsafe of Press et al. 2007, Sect. 9.4), so a C_P that disagrees with T ds/dT, as in parts of the AQUA water table, slows the solve without misleading it.
     """
-    lo, hi = np.log(T_a), np.log(T_b)
-    x = lo + (hi - lo) * np.clip((S - s_a) / (s_b - s_a), 0.0, 1.0) if s_b != s_a else 0.5 * (lo + hi)
+    x = np.log(T_a) + np.log(T_b / T_a) * np.clip((S - s_a) / (s_b - s_a), 0.0, 1.0) if s_b != s_a else 0.5 * np.log(T_a * T_b)
+    lo, hi = np.log(T_lo or T_a), np.log(T_hi or T_b)
     dx_old = hi - lo
     # The zero of S is a reference-state convention, so tolerances scale with the bracket's entropies, not with S
     scale = max(abs(s_a), abs(s_b), abs(S), 1e-300)
@@ -176,7 +191,7 @@ def _invert(eos, P, S, T_a, T_b, s_a, s_b):
             lo = x
         else:
             hi = x
-        if hi - lo < 1e-15:
+        if hi - lo < 1e-14:  # 1e-14 relative in T, above the float spacing of ln T
             return (T, s) if abs(r) <= 1e-8 * scale else (np.nan, np.nan)
         try:
             cp = eos.isobaric_heat_capacity(P, T)
@@ -219,6 +234,8 @@ def _segments(material, P, T_nodes, s_nodes, labels):
                 cur['T_hi'], cur['tr_hi'] = T_tr, True
                 cur = {'label': right, 'j': [], 'T_lo': T_tr, 'T_hi': None, 'tr_lo': True, 'tr_hi': False}
                 runs.append(cur)
+            if cur['label'] != labels[j]:
+                raise RuntimeError(f"the run of {cur['label']} reaches a {labels[j]} node at P = {P:.6e} Pa, T = {T_nodes[j]:.6f} K")
         cur['j'].append(j)
     pieces = []
     for run in runs:
@@ -234,7 +251,8 @@ def _segments(material, P, T_nodes, s_nodes, labels):
             band = {'kind': 'band', 'T_tr': run['T_lo'], 'lo': lo['label'], 'hi': run['label'], 'S_lo': lo['s'][-1], 'S_hi': s_curve[0]}
             band['state_lo'] = _state(material, lo['eos'], P, band['T_tr'], ())
             band['state_hi'] = _state(material, eos, P, band['T_tr'], ())
-            band['nabla_ad'] = _dlnT_tr_dlnP(material, P, band['T_tr'], band['lo'], band['hi'])
+            width = 0.5 * min(band['T_tr'] - lo['T'][0], run['T_hi'] - band['T_tr']) / band['T_tr']
+            band['nabla_ad'] = _dlnT_tr_dlnP(material, P, band['T_tr'], band['lo'], band['hi'], width)
             pieces.append(band)
         pieces.append({'kind': 'phase', 'label': run['label'], 'eos': eos, 'T': T_curve, 's': s_curve})
     return pieces
@@ -297,7 +315,8 @@ def invert_isobar(material, P, T_nodes, s_nodes, labels, S_nodes):
                          'x': x, 'k': k, 's_eos': S, 'kind': 'band'})
             continue
         T_curve, s_curve = piece['T'], piece['s']
-        T, s_eos = _invert(piece['eos'], P, S, T_curve[i], T_curve[i + 1], s_curve[i], s_curve[i + 1])
+        T, s_eos = _invert(piece['eos'], P, S, T_curve[i], T_curve[i + 1], s_curve[i], s_curve[i + 1],
+                           T_curve[max(i - 1, 0)], T_curve[min(i + 2, T_curve.size - 1)])
         if not np.isfinite(T):
             rows.append({'P': P, 's': S, 'T': np.nan, **nan_row, 'phase': 'failed',
                          'x': np.nan, 'k': k, 's_eos': np.nan, 'kind': 'failed'})
