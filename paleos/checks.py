@@ -111,3 +111,93 @@ def check_table_consistency(rows, label, rel_tol=0.1, strict=True):
         print("WARNING, written anyway (strict=False): " + message)
         return
     print(f"{label}: all {len(rows):,} rows pass the consistency check.")
+
+
+def ps_table_problems(rows, rel_tol=0.1, exempt=None):
+    """Failure messages of a pressure-entropy table (paleos.pressure_entropy), empty if the rows pass.
+
+    Rows carry P, s, T, the tabulated quantities, phase, x, the node index k of s, the entropy s_eos of the EoS at (P, T), and kind ('phase', 'band', 'multivalued', or 'failed'). The single-phase rows face every rule of table_consistency_problems. The table as a whole faces these:
+
+    - converged: no node where the inversion failed.
+    - multivalued: no node whose entropy the isobar reaches more than once.
+    - round_trip: s_eos = s to 1e-8 of |s| + C_P (the zero of s is a reference-state convention).
+    - temperature_isobar: T rises with s along every isobar within one phase and stays at T_tr within one coexistence band, with 0 < x < 1 there.
+    - cp: within one phase along each isobar, C_P matches T ds/dT by centered differences.
+    - nabla_ad, K_S: along each isentrope (one s node), within one phase or one band, nabla_ad matches d ln T / d ln P, and K_S matches dP / d ln(rho) in one phase, by centered differences over three consecutive pressure rows.
+
+    exempt, a function of a row returning True, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree; a stencil that touches an exempt row is skipped.
+    """
+    kind = np.array([r['kind'] for r in rows])
+    P = np.array([r['P'] for r in rows], dtype=float)
+    S = np.array([r['s'] for r in rows], dtype=float)
+    T = np.array([r['T'] for r in rows], dtype=float)
+    k = np.array([r['k'] for r in rows])
+    phase = np.array([r['phase'] for r in rows])
+    q = {n: np.array([r[n] for r in rows], dtype=float) for n in ('rho', 'cp', 'nabla_ad', 'K_S', 'x', 's_eos')}
+    problems = []
+
+    def report(rule, bad, what, idx):
+        if bad.any():
+            j = idx[np.flatnonzero(bad)[0]]
+            problems.append(f"[{rule}] {bad.sum()} rows with {what} (first at P = {P[j]:.6e} Pa, s = {S[j]:.6e} J/(kg K), {phase[j]})")
+
+    all_rows = np.arange(len(rows))
+    report('converged', kind == 'failed', "no converged temperature", all_rows)
+    report('multivalued', kind == 'multivalued', "an entropy the isobar reaches more than once", all_rows)
+    single = kind == 'phase'
+    band = kind == 'band'
+    with np.errstate(invalid='ignore', divide='ignore'):
+        bad = single & ~(np.abs(q['s_eos'] - S) <= 1e-8 * (np.abs(S) + np.abs(q['cp'])))
+        report('round_trip', bad, "s(P, T) of the EoS off the tabulated s", all_rows)
+        bad = band & ~((q['x'] > 0) & (q['x'] < 1))
+        report('temperature_isobar', bad, "a band fraction x outside (0, 1)", all_rows)
+
+        # Along isobars, in order of rising s
+        o = np.lexsort((S, P))
+        Po, To, ph, ko = P[o], T[o], phase[o], kind[o]
+        same = (Po[1:] == Po[:-1]) & (ph[1:] == ph[:-1])
+        bad = same & (ko[1:] == 'phase') & ~(np.diff(To) > 0)
+        report('temperature_isobar', bad, "T not rising with s within one phase", o)
+        bad = same & (ko[1:] == 'band') & ~(np.diff(To) == 0)
+        report('temperature_isobar', bad, "T changing within one coexistence band", o)
+        bad = (Po[1:] == Po[:-1]) & np.isfinite(To[1:]) & np.isfinite(To[:-1]) & ~(np.diff(To) >= 0)
+        report('temperature_isobar', bad, "T falling with s", o)
+        inner = (Po[2:] == Po[:-2]) & (ph[2:] == ph[1:-1]) & (ph[:-2] == ph[1:-1]) & (ko[1:-1] == 'phase')
+        So, cp = S[o], q['cp'][o]
+        cp_fd = To[1:-1] * (So[2:] - So[:-2]) / (To[2:] - To[:-2])
+        bad = inner & ~(np.abs(cp[1:-1] - cp_fd) <= rel_tol * np.abs(cp_fd) + 0.5 * np.abs(cp[2:] - cp[:-2]))
+        report('cp', np.concatenate([[False], bad, [False]]), f"C_P off T ds/dT by more than {rel_tol:.0%}", o)
+
+        # Along isentropes, over consecutive pressure rows
+        P_rows = np.unique(P)
+        ip = np.searchsorted(P_rows, P)
+        o = np.lexsort((ip, k))
+        ipo, ko_, ph, kd = ip[o], k[o], phase[o], kind[o]
+        lnP, lnT, nad, rho, KS = np.log(P[o]), np.log(T[o]), q['nabla_ad'][o], q['rho'][o], q['K_S'][o]
+        # Stencils need equal pressure steps, so a table with missing pressure rows is never differenced across the gap
+        even = np.abs((lnP[2:] - lnP[1:-1]) - (lnP[1:-1] - lnP[:-2])) <= 1e-6 * np.abs(lnP[2:] - lnP[:-2])
+        free = ~np.array([bool(exempt(rows[j])) for j in o]) if exempt is not None else np.ones(o.size, bool)
+        inner = (ko_[2:] == ko_[:-2]) & (ipo[2:] - ipo[:-2] == 2) & even & (ph[2:] == ph[1:-1]) & (ph[:-2] == ph[1:-1]) & (kd[1:-1] != 'multivalued') & free[2:] & free[1:-1] & free[:-2]
+        nad_fd = (lnT[2:] - lnT[:-2]) / (lnP[2:] - lnP[:-2])
+        bad = inner & ~(np.abs(nad[1:-1] - nad_fd) <= rel_tol * np.abs(nad_fd) + 0.5 * np.abs(nad[2:] - nad[:-2]))
+        report('nabla_ad', np.concatenate([[False], bad, [False]]), f"nabla_ad off d ln T / d ln P along the isentrope by more than {rel_tol:.0%}", o)
+        KS_fd = (P[o][2:] - P[o][:-2]) / np.log(rho[2:] / rho[:-2])
+        bad = inner & (kd[1:-1] == 'phase') & ~(np.abs(KS[1:-1] - KS_fd) <= rel_tol * np.abs(KS_fd) + 0.5 * np.abs(KS[2:] - KS[:-2]))
+        report('K_S', np.concatenate([[False], bad, [False]]), f"K_S off dP / d ln(rho) along the isentrope by more than {rel_tol:.0%}", o)
+
+    singles = [r for r in rows if r['kind'] == 'phase']
+    if singles:
+        problems += table_consistency_problems(singles, rel_tol=rel_tol)
+    return problems
+
+
+def check_ps_table(rows, label, rel_tol=0.1, strict=True, exempt=None):
+    """Raise ValueError if a pressure-entropy table breaks any rule of ps_table_problems, otherwise print a one-line pass report. With strict=False the failures are printed and the table can still be written."""
+    problems = ps_table_problems(rows, rel_tol=rel_tol, exempt=exempt)
+    if problems:
+        message = f"{label} fails the pressure-entropy consistency check:\n  " + "\n  ".join(problems)
+        if strict:
+            raise ValueError(message)
+        print("WARNING, written anyway (strict=False): " + message)
+        return
+    print(f"{label}: all {len(rows):,} rows pass the pressure-entropy consistency check.")
