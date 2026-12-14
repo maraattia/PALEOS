@@ -388,6 +388,13 @@ class ColumnStore:
         for key in ('phase', 'kind'):
             self._parts[key].append(np.array([sys.intern(r[key]) for r in rows], dtype=object))
 
+    def add_arrays(self, cols):
+        """Append columns saved by arrays(), with the phase and kind labels as strings."""
+        import sys
+        for key, part in self._parts.items():
+            col = cols[key]
+            part.append(np.array([sys.intern(str(v)) for v in col], dtype=object) if key in ('phase', 'kind') else col)
+
     def arrays(self):
         return {k: np.concatenate(v) if v else np.array([]) for k, v in self._parts.items()}
 

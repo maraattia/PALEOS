@@ -9,7 +9,9 @@ The P-T table must sit next to this script (or be given with --pt-table) and com
 
 import argparse
 import datetime
+import json
 import os
+import shutil
 import subprocess
 
 import numpy as np
@@ -19,6 +21,7 @@ from paleos.pressure_entropy import ColumnStore, EntropyAxis, Material, columns,
 from paleos.table_header import format_header
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CHUNK = 25  # isobars per checkpoint
 
 # Entropy axis per material at 150 ppd, s_k = S0 sinh(k du); 600 ppd takes du / 4. Each matches the density
 # accuracy of the P-T table of the same resolution, measured as for ERROR below.
@@ -78,10 +81,14 @@ def phase_codes(labels):
     return codes
 
 
+def commit_id():
+    return subprocess.run(['git', 'describe', '--always', '--dirty', '--abbrev=7'], cwd=HERE,
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
 def header(args, axis, labels, n_rows, pt_table, n_P):
     timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--abbrev=7'], cwd=HERE,
-                            capture_output=True, text=True, check=True).stdout.strip()
+    commit = commit_id()
     cols = columns(args.material)
     units = {'P': "Pressure [Pa]", 's': "Specific entropy [J/(kg·K)], the node value", 'T': "Temperature [K]",
              'rho': "Density [kg/m³]", 'u': "Specific internal energy [J/kg]",
@@ -169,18 +176,55 @@ def main():
     axis = EntropyAxis(S0, du, np.nanmin(s), np.nanmax(s))
     print(f"{args.material}: {P_rows.size} isobars x {len(axis)} entropy nodes, {args.processes} processes", flush=True)
 
-    # Rows go to a body file isobar by isobar and to compact columns for the check, so a 600 ppd table fits in memory
-    body = args.output + '.body'
-    store, n_rows, labels = ColumnStore(), 0, set()
-    with open(body, 'w') as f:
-        for i, rows in enumerate(iter_isobars(args.material, pt_table, axis, args.processes, args.water_table)):
-            store.add(rows)
-            written = [r for r in rows if r['kind'] != 'failed']
-            f.writelines(format_rows(written, args.material))
-            n_rows += len(written)
-            labels |= {r['phase'] for r in written}
-            if (i + 1) % 100 == 0:
-                print(f"  {i + 1}/{P_rows.size} isobars", flush=True)
+    # Every CHUNK isobars, the text lines and the check columns go to <output>.parts, so a stopped run resumes
+    # where it stopped and a 600 ppd table fits in memory
+    parts = args.output + '.parts'
+    stat = os.stat(pt_table)
+    meta = {'material': args.material, 'ppd': args.ppd, 'S0': axis.S0, 'du': axis.du, 'k': [int(axis.k[0]), int(axis.k[-1])],
+            'pt_table': os.path.basename(pt_table), 'pt_size': stat.st_size, 'pt_mtime': stat.st_mtime, 'commit': commit_id()}
+    if os.path.isdir(parts):
+        with open(os.path.join(parts, 'meta.json')) as f:
+            if json.load(f) != meta:
+                raise SystemExit(f"{parts} holds a run with other settings, source table, or code; delete it to start over")
+    else:
+        os.makedirs(parts)
+        with open(os.path.join(parts, 'meta.json'), 'w') as f:
+            json.dump(meta, f)
+    chunk_path = lambda c, ext: os.path.join(parts, f"chunk_{c:05d}.{ext}")
+    chunks = [list(range(i, min(i + CHUNK, P_rows.size))) for i in range(0, P_rows.size, CHUNK)]
+    done = {c for c in range(len(chunks)) if os.path.isfile(chunk_path(c, 'npz')) and os.path.isfile(chunk_path(c, 'txt'))}
+    pending = [i for c, idx in enumerate(chunks) if c not in done for i in idx]
+    print(f"{len(done)} of {len(chunks)} chunks already done, {len(pending)} isobars to go", flush=True)
+
+    def save(c, rows):
+        store = ColumnStore()
+        store.add(rows)
+        cols = {k: (v.astype(str) if k in ('phase', 'kind') else v) for k, v in store.arrays().items()}
+        np.savez(chunk_path(c, 'tmp.npz'), **cols)
+        with open(chunk_path(c, 'tmp.txt'), 'w') as f:
+            f.writelines(format_rows([r for r in rows if r['kind'] != 'failed'], args.material))
+        os.replace(chunk_path(c, 'tmp.txt'), chunk_path(c, 'txt'))
+        os.replace(chunk_path(c, 'tmp.npz'), chunk_path(c, 'npz'))
+
+    chunk_of = {i: c for c, idx in enumerate(chunks) for i in idx}
+    buffer, n_seen = [], 0
+    for i, rows in zip(pending, iter_isobars(args.material, pt_table, axis, args.processes, args.water_table, rows_subset=pending)):
+        buffer += rows
+        n_seen += 1
+        c = chunk_of[i]
+        if i == chunks[c][-1]:
+            save(c, buffer)
+            buffer = []
+            print(f"  chunk {c + 1}/{len(chunks)} saved ({n_seen}/{len(pending)} isobars this run)", flush=True)
+
+    store, labels = ColumnStore(), set()
+    for c in range(len(chunks)):
+        with np.load(chunk_path(c, 'npz')) as z:
+            cols = {k: z[k] for k in z.files}
+        store.add_arrays(cols)
+        labels |= set(np.unique(cols['phase'][cols['kind'] != 'failed']).tolist())
+    arrays = store.arrays()
+    n_rows = int(np.sum(arrays['kind'] != 'failed'))
 
     exempt = None
     if args.material == 'iron':
@@ -191,19 +235,17 @@ def main():
     if args.material == 'mgsio3':
         # The three pyroxene boundaries meet pairwise between 6.4995 and 6.5137 GPa (see the known limits)
         allow = lambda c: (6.4995e9 <= c['P']) & (c['P'] <= 6.5137e9)
-    try:
-        check_ps_table(store.arrays(), os.path.basename(args.output), strict=args.material != 'water', exempt=exempt,
-                       allow_multivalued=allow)
-    except ValueError:
-        os.remove(body)
-        raise
-    with open(args.output, 'w') as f:
+    check_ps_table(arrays, os.path.basename(args.output), strict=args.material != 'water', exempt=exempt,
+                   allow_multivalued=allow)
+    del arrays, store
+    with open(args.output + '.tmp', 'w') as f:
         f.write(header(args, axis, labels, n_rows, pt_table, P_rows.size))
         f.write('# ' + ' '.join(columns(args.material)) + '\n')
-        with open(body) as b:
-            for chunk in iter(lambda: b.read(1 << 24), ''):
-                f.write(chunk)
-    os.remove(body)
+        for c in range(len(chunks)):
+            with open(chunk_path(c, 'txt')) as b:
+                shutil.copyfileobj(b, f, 1 << 24)
+    os.replace(args.output + '.tmp', args.output)
+    shutil.rmtree(parts)
     print(f"Wrote {args.output} ({os.path.getsize(args.output) / 1e6:.1f} MB)")
 
 
