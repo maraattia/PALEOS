@@ -187,8 +187,13 @@ def main():
         hcp = Material('iron')._map['solid-epsilon']
         exempt = lambda c: (np.fromiter(('epsilon' in p for p in c['phase']), bool, len(c['phase']))
                             & (hcp.P_low <= c['P']) & (c['P'] <= hcp.P_high))
+    allow = None
+    if args.material == 'mgsio3':
+        # The three pyroxene boundaries meet pairwise between 6.4995 and 6.5137 GPa (see the known limits)
+        allow = lambda c: (6.4995e9 <= c['P']) & (c['P'] <= 6.5137e9)
     try:
-        check_ps_table(store.arrays(), os.path.basename(args.output), strict=args.material != 'water', exempt=exempt)
+        check_ps_table(store.arrays(), os.path.basename(args.output), strict=args.material != 'water', exempt=exempt,
+                       allow_multivalued=allow)
     except ValueError:
         os.remove(body)
         raise

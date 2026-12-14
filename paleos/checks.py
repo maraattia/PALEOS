@@ -130,7 +130,7 @@ def check_table_consistency(rows, label, rel_tol=0.1, strict=True):
     print(f"{label}: all {n:,} rows pass the consistency check.")
 
 
-def ps_table_problems(rows, rel_tol=0.1, exempt=None):
+def ps_table_problems(rows, rel_tol=0.1, exempt=None, allow_multivalued=None):
     """Failure messages of a pressure-entropy table (paleos.pressure_entropy), empty if the rows pass.
 
     Rows carry P, s, T, the tabulated quantities, phase, x, the node index k of s, the entropy s_eos of the EoS at (P, T), and kind ('phase', 'band', 'multivalued', or 'failed'). The single-phase rows face every rule of table_consistency_problems. The table as a whole faces these:
@@ -142,7 +142,7 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
     - cp: within one phase along each isobar, C_P matches T ds/dT by centered differences.
     - nabla_ad, K_S: along each isentrope (one s node), within one phase or one band, nabla_ad matches d ln T / d ln P, and K_S matches dP / d ln(rho) in one phase, by centered differences over three consecutive pressure rows.
 
-    rows is a list of row dicts or a dict of column arrays. exempt, a function of the columns returning a boolean array, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree; a stencil that touches an exempt row is skipped.
+    rows is a list of row dicts or a dict of column arrays. exempt, a function of the columns returning a boolean array, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree; a stencil that touches an exempt row is skipped. allow_multivalued, of the same form, marks where a multivalued node is a documented limit of the phase diagram.
     """
     cols = as_columns(rows)
     if not cols:
@@ -163,7 +163,8 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
 
     all_rows = np.arange(P.size)
     report('converged', kind == 'failed', "no converged temperature", all_rows)
-    report('multivalued', kind == 'multivalued', "an entropy the isobar reaches more than once", all_rows)
+    allowed = np.asarray(allow_multivalued(cols), dtype=bool) if allow_multivalued is not None else np.zeros(P.size, bool)
+    report('multivalued', (kind == 'multivalued') & ~allowed, "an entropy the isobar reaches more than once", all_rows)
     single = kind == 'phase'
     band = kind == 'band'
     with np.errstate(invalid='ignore', divide='ignore'):
@@ -210,9 +211,9 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
     return problems
 
 
-def check_ps_table(rows, label, rel_tol=0.1, strict=True, exempt=None):
+def check_ps_table(rows, label, rel_tol=0.1, strict=True, exempt=None, allow_multivalued=None):
     """Raise ValueError if a pressure-entropy table breaks any rule of ps_table_problems, otherwise print a one-line pass report. With strict=False the failures are printed and the table can still be written."""
-    problems = ps_table_problems(rows, rel_tol=rel_tol, exempt=exempt)
+    problems = ps_table_problems(rows, rel_tol=rel_tol, exempt=exempt, allow_multivalued=allow_multivalued)
     n = len(rows['P']) if isinstance(rows, dict) else len(rows)
     if problems:
         message = f"{label} fails the pressure-entropy consistency check:\n  " + "\n  ".join(problems)
