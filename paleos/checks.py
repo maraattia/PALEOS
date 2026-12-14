@@ -25,13 +25,29 @@ QUANTITIES = ('rho', 'u', 's', 'cp', 'cv', 'alpha', 'nabla_ad')
 MODULI = ('K_T', 'K_S', 'mu')
 
 
+def as_columns(rows):
+    """The rows as a dict of arrays, one per key. Accepts a list of row dicts or such a dict already, which saves memory for large tables."""
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
+        return {}
+    return {k: np.array([r[k] for r in rows], dtype=object if k in ('phase', 'kind') else None) for k in rows[0]}
+
+
+def _select(cols, mask):
+    return {k: v[mask] for k, v in cols.items()}
+
+
 def table_consistency_problems(rows, rel_tol=0.1):
-    """Return the list of failure messages, one per broken rule, empty if the rows pass."""
-    P = np.array([r['P'] for r in rows], dtype=float)
-    T = np.array([r['T'] for r in rows], dtype=float)
-    moduli = bool(rows) and 'K_T' in rows[0]
-    q = {k: np.array([r[k] for r in rows], dtype=float) for k in QUANTITIES + (MODULI if moduli else ())}
-    phase = np.array([r['phase'] for r in rows])
+    """Return the list of failure messages, one per broken rule, empty if the rows pass. rows is a list of row dicts or a dict of column arrays."""
+    cols = as_columns(rows)
+    if not cols:
+        return []
+    P = np.asarray(cols['P'], dtype=float)
+    T = np.asarray(cols['T'], dtype=float)
+    moduli = 'K_T' in cols
+    q = {k: np.asarray(cols[k], dtype=float) for k in QUANTITIES + (MODULI if moduli else ())}
+    phase = np.asarray(cols['phase'])
     problems = []
 
     def report(rule, bad, what, idx):
@@ -39,7 +55,7 @@ def table_consistency_problems(rows, rel_tol=0.1):
             k = idx[np.flatnonzero(bad)[0]]
             problems.append(f"[{rule}] {bad.sum()} rows with {what} (first at P = {P[k]:.6e} Pa, T = {T[k]:.2f} K, {phase[k]})")
 
-    all_rows = np.arange(len(rows))
+    all_rows = np.arange(P.size)
     finite = np.isfinite(np.column_stack([q[k] for k in QUANTITIES + (('K_T', 'K_S') if moduli else ())])).all(axis=1)
     report('finite', ~finite, "NaN or infinite values", all_rows)
 
@@ -104,13 +120,14 @@ def table_consistency_problems(rows, rel_tol=0.1):
 def check_table_consistency(rows, label, rel_tol=0.1, strict=True):
     """Raise ValueError if the rows of a table break any rule, otherwise print a one-line pass report. With strict=False the failures are printed and the table can still be written, for a table with known open defects."""
     problems = table_consistency_problems(rows, rel_tol=rel_tol)
+    n = len(rows['P']) if isinstance(rows, dict) else len(rows)
     if problems:
         message = f"{label} fails the thermodynamic consistency check:\n  " + "\n  ".join(problems)
         if strict:
             raise ValueError(message)
         print("WARNING, written anyway (strict=False): " + message)
         return
-    print(f"{label}: all {len(rows):,} rows pass the consistency check.")
+    print(f"{label}: all {n:,} rows pass the consistency check.")
 
 
 def ps_table_problems(rows, rel_tol=0.1, exempt=None):
@@ -125,15 +142,18 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
     - cp: within one phase along each isobar, C_P matches T ds/dT by centered differences.
     - nabla_ad, K_S: along each isentrope (one s node), within one phase or one band, nabla_ad matches d ln T / d ln P, and K_S matches dP / d ln(rho) in one phase, by centered differences over three consecutive pressure rows.
 
-    exempt, a function of a row returning True, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree; a stencil that touches an exempt row is skipped.
+    rows is a list of row dicts or a dict of column arrays. exempt, a function of the columns returning a boolean array, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree; a stencil that touches an exempt row is skipped.
     """
-    kind = np.array([r['kind'] for r in rows])
-    P = np.array([r['P'] for r in rows], dtype=float)
-    S = np.array([r['s'] for r in rows], dtype=float)
-    T = np.array([r['T'] for r in rows], dtype=float)
-    k = np.array([r['k'] for r in rows])
-    phase = np.array([r['phase'] for r in rows])
-    q = {n: np.array([r[n] for r in rows], dtype=float) for n in ('rho', 'cp', 'nabla_ad', 'K_S', 'x', 's_eos')}
+    cols = as_columns(rows)
+    if not cols:
+        return []
+    kind = np.asarray(cols['kind'])
+    P = np.asarray(cols['P'], dtype=float)
+    S = np.asarray(cols['s'], dtype=float)
+    T = np.asarray(cols['T'], dtype=float)
+    k = np.asarray(cols['k'])
+    phase = np.asarray(cols['phase'])
+    q = {n: np.asarray(cols[n], dtype=float) for n in ('rho', 'cp', 'nabla_ad', 'K_S', 'x', 's_eos')}
     problems = []
 
     def report(rule, bad, what, idx):
@@ -141,7 +161,7 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
             j = idx[np.flatnonzero(bad)[0]]
             problems.append(f"[{rule}] {bad.sum()} rows with {what} (first at P = {P[j]:.6e} Pa, s = {S[j]:.6e} J/(kg K), {phase[j]})")
 
-    all_rows = np.arange(len(rows))
+    all_rows = np.arange(P.size)
     report('converged', kind == 'failed', "no converged temperature", all_rows)
     report('multivalued', kind == 'multivalued', "an entropy the isobar reaches more than once", all_rows)
     single = kind == 'phase'
@@ -176,7 +196,7 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
         lnP, lnT, nad, rho, KS = np.log(P[o]), np.log(T[o]), q['nabla_ad'][o], q['rho'][o], q['K_S'][o]
         # Stencils need equal pressure steps, so a table with missing pressure rows is never differenced across the gap
         even = np.abs((lnP[2:] - lnP[1:-1]) - (lnP[1:-1] - lnP[:-2])) <= 1e-6 * np.abs(lnP[2:] - lnP[:-2])
-        free = ~np.array([bool(exempt(rows[j])) for j in o]) if exempt is not None else np.ones(o.size, bool)
+        free = ~np.asarray(exempt(cols), dtype=bool)[o] if exempt is not None else np.ones(o.size, bool)
         inner = (ko_[2:] == ko_[:-2]) & (ipo[2:] - ipo[:-2] == 2) & even & (ph[2:] == ph[1:-1]) & (ph[:-2] == ph[1:-1]) & (kd[1:-1] != 'multivalued') & free[2:] & free[1:-1] & free[:-2]
         nad_fd = (lnT[2:] - lnT[:-2]) / (lnP[2:] - lnP[:-2])
         bad = inner & ~(np.abs(nad[1:-1] - nad_fd) <= rel_tol * np.abs(nad_fd) + 0.5 * np.abs(nad[2:] - nad[:-2]))
@@ -185,19 +205,19 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None):
         bad = inner & (kd[1:-1] == 'phase') & ~(np.abs(KS[1:-1] - KS_fd) <= rel_tol * np.abs(KS_fd) + 0.5 * np.abs(KS[2:] - KS[:-2]))
         report('K_S', np.concatenate([[False], bad, [False]]), f"K_S off dP / d ln(rho) along the isentrope by more than {rel_tol:.0%}", o)
 
-    singles = [r for r in rows if r['kind'] == 'phase']
-    if singles:
-        problems += table_consistency_problems(singles, rel_tol=rel_tol)
+    if single.any():
+        problems += table_consistency_problems(_select(cols, single), rel_tol=rel_tol)
     return problems
 
 
 def check_ps_table(rows, label, rel_tol=0.1, strict=True, exempt=None):
     """Raise ValueError if a pressure-entropy table breaks any rule of ps_table_problems, otherwise print a one-line pass report. With strict=False the failures are printed and the table can still be written."""
     problems = ps_table_problems(rows, rel_tol=rel_tol, exempt=exempt)
+    n = len(rows['P']) if isinstance(rows, dict) else len(rows)
     if problems:
         message = f"{label} fails the pressure-entropy consistency check:\n  " + "\n  ".join(problems)
         if strict:
             raise ValueError(message)
         print("WARNING, written anyway (strict=False): " + message)
         return
-    print(f"{label}: all {len(rows):,} rows pass the pressure-entropy consistency check.")
+    print(f"{label}: all {n:,} rows pass the pressure-entropy consistency check.")

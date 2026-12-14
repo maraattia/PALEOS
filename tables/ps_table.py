@@ -15,7 +15,7 @@ import subprocess
 import numpy as np
 
 from paleos.checks import check_ps_table
-from paleos.pressure_entropy import EntropyAxis, Material, build_rows, columns, read_pt_table, write_table
+from paleos.pressure_entropy import ColumnStore, EntropyAxis, Material, columns, format_rows, iter_isobars, read_pt_table
 from paleos.table_header import format_header
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,21 +64,21 @@ def wrap_list(prefix, items, width=75):
     return lines + [cur]
 
 
-def phase_codes(material, rows):
+def phase_codes(labels):
     """Phase labels present in the table, single phases first."""
-    labels = sorted({r['phase'] for r in rows})
+    labels = sorted(labels)
     single = [l for l in labels if '+' not in l and l != 'multivalued']
     bands = [l for l in labels if '+' in l]
     codes = [(l, "single phase, as in the P-T table") for l in single]
     if bands:
         codes.append(('A+B', "coexistence band of phases A and B at T = T_tr(P), with B the high-entropy phase. "
                              "Bands present: " + ', '.join(f"`{b}`" for b in bands) + '.'))
-    if any(r['phase'] == 'multivalued' for r in rows):
+    if 'multivalued' in labels:
         codes.append(('multivalued', "the isobar reaches this entropy more than once; every quantity is NaN"))
     return codes
 
 
-def header(args, axis, rows, n_rows, pt_table, n_P):
+def header(args, axis, labels, n_rows, pt_table, n_P):
     timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--abbrev=7'], cwd=HERE,
                             capture_output=True, text=True, check=True).stdout.strip()
@@ -135,7 +135,7 @@ def header(args, axis, rows, n_rows, pt_table, n_P):
             ('-', "Along each isobar the table spans the entropies of the source table's temperature range. Nodes outside it, and inside the omitted regions of the source table, have no row."),
         ]),
         ('Columns', [(f"{i:>2}  {c}", units[c]) for i, c in enumerate(cols, start=1)]),
-        ('Phase codes', phase_codes(args.material, rows)),
+        ('Phase codes', phase_codes(labels)),
         ('Sources', [('EoS', f"as in the header of `{os.path.basename(pt_table)}`")]),
         ('Interpolation notes', [
             ('-', "Interpolate bilinearly in `(log10 P, asinh(s / S0))`."),
@@ -168,15 +168,37 @@ def main():
     P_rows, _, s, _ = read_pt_table(pt_table)
     axis = EntropyAxis(S0, du, np.nanmin(s), np.nanmax(s))
     print(f"{args.material}: {P_rows.size} isobars x {len(axis)} entropy nodes, {args.processes} processes", flush=True)
-    rows = build_rows(args.material, pt_table, axis, processes=args.processes, water_table=args.water_table)
+
+    # Rows go to a body file isobar by isobar and to compact columns for the check, so a 600 ppd table fits in memory
+    body = args.output + '.body'
+    store, n_rows, labels = ColumnStore(), 0, set()
+    with open(body, 'w') as f:
+        for i, rows in enumerate(iter_isobars(args.material, pt_table, axis, args.processes, args.water_table)):
+            store.add(rows)
+            written = [r for r in rows if r['kind'] != 'failed']
+            f.writelines(format_rows(written, args.material))
+            n_rows += len(written)
+            labels |= {r['phase'] for r in written}
+            if (i + 1) % 100 == 0:
+                print(f"  {i + 1}/{P_rows.size} isobars", flush=True)
 
     exempt = None
     if args.material == 'iron':
         hcp = Material('iron')._map['solid-epsilon']
-        exempt = lambda r: 'epsilon' in r['phase'] and hcp.P_low <= r['P'] <= hcp.P_high
-    check_ps_table(rows, os.path.basename(args.output), strict=args.material != 'water', exempt=exempt)
-    rows = [r for r in rows if r['kind'] != 'failed']
-    write_table(args.output, header(args, axis, rows, len(rows), pt_table, P_rows.size), rows, args.material)
+        exempt = lambda c: (np.fromiter(('epsilon' in p for p in c['phase']), bool, len(c['phase']))
+                            & (hcp.P_low <= c['P']) & (c['P'] <= hcp.P_high))
+    try:
+        check_ps_table(store.arrays(), os.path.basename(args.output), strict=args.material != 'water', exempt=exempt)
+    except ValueError:
+        os.remove(body)
+        raise
+    with open(args.output, 'w') as f:
+        f.write(header(args, axis, labels, n_rows, pt_table, P_rows.size))
+        f.write('# ' + ' '.join(columns(args.material)) + '\n')
+        with open(body) as b:
+            for chunk in iter(lambda: b.read(1 << 24), ''):
+                f.write(chunk)
+    os.remove(body)
     print(f"Wrote {args.output} ({os.path.getsize(args.output) / 1e6:.1f} MB)")
 
 

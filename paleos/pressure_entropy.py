@@ -336,8 +336,8 @@ def read_pt_table(path):
     return 10.0 ** P_rows, 10.0 ** T_axis, s, phase
 
 
-def build_rows(name, pt_table, axis, processes=1, water_table=None, rows_subset=None, chunksize=4):
-    """All rows of the P-S table of one material, inverting every isobar of the P-T table in parallel.
+def iter_isobars(name, pt_table, axis, processes=1, water_table=None, rows_subset=None):
+    """Rows of each isobar of the P-S table, one list per isobar in order of rising pressure, as the workers finish them.
 
     Parameters
     ----------
@@ -355,15 +355,41 @@ def build_rows(name, pt_table, axis, processes=1, water_table=None, rows_subset=
     """
     P_rows, T_axis, s, phase = read_pt_table(pt_table)
     idx = np.arange(P_rows.size) if rows_subset is None else np.asarray(rows_subset)
-    tasks = [(P_rows[i], T_axis, s[i], phase[i], axis.S) for i in idx]
+    tasks = ((P_rows[i], T_axis, s[i], phase[i], axis.S) for i in idx)
     if processes == 1:
         _init_worker(name, water_table)
-        results = [_work(t) for t in tasks]
-    else:
-        import multiprocessing as mp
-        with mp.get_context('fork').Pool(processes, initializer=_init_worker, initargs=(name, water_table)) as pool:
-            results = pool.map(_work, tasks, chunksize=chunksize)
-    return [r for rows in results for r in rows]
+        for t in tasks:
+            yield _work(t)
+        return
+    import multiprocessing as mp
+    with mp.get_context('fork').Pool(processes, initializer=_init_worker, initargs=(name, water_table)) as pool:
+        yield from pool.imap(_work, tasks, chunksize=1)
+
+
+def build_rows(name, pt_table, axis, processes=1, water_table=None, rows_subset=None):
+    """All rows of the P-S table of one material as a list of dicts (see iter_isobars for the arguments)."""
+    return [r for rows in iter_isobars(name, pt_table, axis, processes, water_table, rows_subset) for r in rows]
+
+
+CHECK_KEYS = ('P', 's', 'T', 'rho', 'u', 'cp', 'cv', 'alpha', 'nabla_ad', 'K_T', 'K_S', 'mu', 'x', 's_eos')
+
+
+class ColumnStore:
+    """Rows gathered as column arrays, the form paleos.checks takes for tables too large to hold as dicts."""
+
+    def __init__(self):
+        self._parts = {k: [] for k in CHECK_KEYS + ('k', 'phase', 'kind')}
+
+    def add(self, rows):
+        import sys
+        for key in CHECK_KEYS:
+            self._parts[key].append(np.array([r[key] for r in rows], dtype=float))
+        self._parts['k'].append(np.array([r['k'] for r in rows], dtype=np.int32))
+        for key in ('phase', 'kind'):
+            self._parts[key].append(np.array([sys.intern(r[key]) for r in rows], dtype=object))
+
+    def arrays(self):
+        return {k: np.concatenate(v) if v else np.array([]) for k, v in self._parts.items()}
 
 
 def columns(material):
@@ -372,12 +398,16 @@ def columns(material):
     return head + (list(WATER_EXTRAS) if material == 'water' else []) + ['K_T', 'K_S', 'mu', 'x']
 
 
-def write_table(path, header, rows, material):
-    """Write the header and the rows in order of pressure, then entropy, with NaN for undefined values."""
+def format_rows(rows, material):
+    """Text lines of rows in the column order of the table, NaN for undefined values."""
     cols = columns(material)
     fmt = lambda v: "NaN".rjust(16) if not np.isfinite(v) else f"{v:.8e}"
+    return [' '.join(str(r[c]) if c == 'phase' else fmt(r[c]) for c in cols) + '\n' for r in rows]
+
+
+def write_table(path, header, rows, material):
+    """Write the header and the rows in order of pressure, then entropy."""
     with open(path, 'w') as f:
         f.write(header)
-        f.write('# ' + ' '.join(cols) + '\n')
-        for r in sorted(rows, key=lambda r: (r['P'], r['k'])):
-            f.write(' '.join(str(r[c]) if c == 'phase' else fmt(r[c]) for c in cols) + '\n')
+        f.write('# ' + ' '.join(columns(material)) + '\n')
+        f.writelines(format_rows(sorted(rows, key=lambda r: (r['P'], r['k'])), material))
