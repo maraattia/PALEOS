@@ -133,16 +133,17 @@ def check_table_consistency(rows, label, rel_tol=0.1, strict=True):
 def ps_table_problems(rows, rel_tol=0.1, exempt=None, allow_multivalued=None):
     """Failure messages of a pressure-entropy table (paleos.pressure_entropy), empty if the rows pass.
 
-    Rows carry P, s, T, the tabulated quantities, phase, x, the node index k of s, the entropy s_eos of the EoS at (P, T), and kind ('phase', 'band', 'multivalued', or 'failed'). The single-phase rows face every rule of table_consistency_problems. The table as a whole faces these:
+    Rows carry P, s, T, the tabulated quantities, phase, x, the node index k of s, the entropy s_eos of the EoS at (P, T), and kind ('phase', 'band', 'multivalued', or 'failed'). The single-phase rows go through table_consistency_problems, whose rules along isobars apply (finite values, heat capacities, nabla_ad, moduli, entropy rising with T, and alpha, C_P, and the first law by differences). Its rules along isotherms find no pairs, since inverted temperatures do not repeat across pressures, and the isentrope rules below stand in for them. The table as a whole faces these:
 
     - converged: no node where the inversion failed.
     - multivalued: no node whose entropy the isobar reaches more than once.
     - round_trip: s_eos = s to 1e-8 of |s| + C_P (the zero of s is a reference-state convention).
     - temperature_isobar: T rises with s along every isobar within one phase and stays at T_tr within one coexistence band, with 0 < x < 1 there.
+    - band: every band row has finite T, rho, u, nabla_ad, and x, and within one band along an isobar 1/rho, u, and x are linear in s (the lever rule).
     - cp: within one phase along each isobar, C_P matches T ds/dT by centered differences.
     - nabla_ad, K_S: along each isentrope (one s node), within one phase or one band, nabla_ad matches d ln T / d ln P, and K_S matches dP / d ln(rho) in one phase, by centered differences over three consecutive pressure rows.
 
-    rows is a list of row dicts or a dict of column arrays. exempt, a function of the columns returning a boolean array, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree; a stencil that touches an exempt row is skipped. allow_multivalued, of the same form, marks where a multivalued node is a documented limit of the phase diagram.
+    rows is a list of row dicts or a dict of column arrays. exempt, a function of the columns returning a boolean array, takes rows out of the two isentrope rules, for a documented limit of the EoS where s and nabla_ad disagree. A stencil that touches an exempt row is skipped. allow_multivalued, of the same form, marks where a multivalued node is a documented limit of the phase diagram.
     """
     cols = as_columns(rows)
     if not cols:
@@ -172,6 +173,20 @@ def ps_table_problems(rows, rel_tol=0.1, exempt=None, allow_multivalued=None):
         report('round_trip', bad, "s(P, T) of the EoS off the tabulated s", all_rows)
         bad = band & ~((q['x'] > 0) & (q['x'] < 1))
         report('temperature_isobar', bad, "a band fraction x outside (0, 1)", all_rows)
+        u_col = np.asarray(cols['u'], dtype=float)
+        bad = band & ~np.isfinite(np.column_stack([T, q['rho'], u_col, q['nabla_ad'], q['x']])).all(axis=1)
+        report('band', bad, "a band row with a value that is not finite", all_rows)
+        # Lever rule: within one band along an isobar, 1/rho, u, and x change with s at one constant rate
+        o = np.lexsort((S, P))
+        Po, So, ph, bo = P[o], S[o], phase[o], band[o]
+        trio = (Po[2:] == Po[:-2]) & (ph[2:] == ph[1:-1]) & (ph[:-2] == ph[1:-1]) & bo[1:-1]
+        lever_bad = np.zeros(trio.size, bool)
+        for col in (1 / q['rho'], u_col, q['x']):
+            c = col[o]
+            r1 = (c[1:-1] - c[:-2]) / (So[1:-1] - So[:-2])
+            r2 = (c[2:] - c[1:-1]) / (So[2:] - So[1:-1])
+            lever_bad |= trio & ~(np.abs(r2 - r1) <= 1e-6 * np.maximum(np.abs(r1), np.abs(r2)) + 1e-300)
+        report('band', np.concatenate([[False], lever_bad, [False]]), "1/rho, u, or x not linear in s within a band", o)
 
         # Along isobars, in order of rising s
         o = np.lexsort((S, P))

@@ -1,11 +1,11 @@
 """
 Pressure-entropy tables: temperature and every tabulated property as functions of pressure and specific entropy.
 
-Each isobar of a PALEOS P-T table is inverted for T(P, S). Along an isobar the entropy of the stable phase rises with T inside each phase, since C_P > 0, and jumps upward at every first-order transition, since the reference states keep Delta S > 0 across every boundary. T(P, S) is therefore single valued and non-decreasing. A transition at T_tr(P) opens a coexistence band between the entropies S_lo and S_hi of the two phases at T_tr. Inside the band T = T_tr, the specific volume and internal energy follow the lever rule in the mass fraction x = (S - S_lo) / (S_hi - S_lo) of the high-entropy phase, and the isentrope follows the boundary, nabla_ad = d ln T_tr / d ln P. C_P, C_V, alpha, K_T, K_S, and mu have no single-phase value there and are NaN.
+Each isobar of a PALEOS P-T table is inverted for T(P, S). Along an isobar the entropy of the stable phase rises with T inside a phase where C_P > 0 and jumps upward at a first-order transition where Delta S > 0. Where both hold, T(P, S) is single valued and non-decreasing. A transition at T_tr(P) opens a coexistence band between the entropies S_lo and S_hi of the two phases at T_tr. Inside the band T = T_tr, the specific volume and internal energy follow the lever rule in the mass fraction x = (S - S_lo) / (S_hi - S_lo) of the high-entropy phase, and the isentrope follows the boundary, nabla_ad = d ln T_tr / d ln P. C_P, C_V, alpha, K_T, K_S, and mu have no single-phase value there and are NaN.
 
-The P-T table seeds each inversion and the equation of state refines it: transition temperatures come from bisecting the material's own phase function, and T(P, S) from safeguarded Newton steps on the entropy of the phase class, (d ln T / dS)_P = 1 / C_P. Water is one tabulated EoS without per-phase classes, so its phase changes are continuous in s and open no band. A node whose entropy the isobar reaches more than once, where s falls on heating within a phase or across a transition, is written as NaN with the phase label 'multivalued'.
+The P-T table seeds each inversion and the equation of state refines it: transition temperatures come from bisecting the material's own phase function, and T(P, S) from safeguarded Newton steps on the entropy of the phase class, (d ln T / dS)_P = 1 / C_P. Water is one tabulated EoS, AQUA, which spreads each first-order transition over one of its own cells: its entropy is continuous across phase changes, and they open no band. Where either condition above fails (s falling on heating within a phase, as in AQUA between 16 and 27 GPa, or Delta S < 0 across a transition, as at the MgSiO3 pyroxene triple point), the isobar reaches an entropy more than once, and the node is written as NaN with the phase label 'multivalued'.
 
-Entropy nodes are uniform in u = asinh(S / S0), linear for |S| << S0 and logarithmic for |S| >> S0. The zero of S is set by the reference states, so S0 is chosen per material from the resolution of the P-T table.
+Entropy nodes are uniform in u = asinh(S / S0), linear for |S| << S0 and logarithmic for |S| >> S0. The zero of S is set by the reference states. S0 and the node step are chosen per material from the resolution of the P-T table.
 """
 
 import numpy as np
@@ -130,7 +130,7 @@ def _phase_changes(material, P, T_a, T_b, label_a, label_b):
     labels = [label_a] + [material.phase(P, T) for T in T_sub[1:-1]] + [label_b]
     out = []
     for i in range(len(T_sub) - 1):
-        # A field narrower than the sampling can sit inside one sub-interval, so continue until the label of its end
+        # A field narrower than the sampling can sit inside one sub-interval: continue until the label of its end
         label, lo = labels[i], T_sub[i]
         for _ in range(len(material.labels or ()) + 1):
             if label == labels[i + 1]:
@@ -147,9 +147,7 @@ def _phase_changes(material, P, T_a, T_b, label_a, label_b):
 def _dlnT_tr_dlnP(material, P, T_tr, label_lo, label_hi, width=1e-4):
     """Slope d ln T_tr / d ln P of a phase boundary, from transition temperatures bisected at nearby pressures.
 
-    The temperature bracket is at most +-width relative, half the narrower of the two neighbouring fields, so a field a
-    fraction of a kelvin wide next to a triple point still holds the bracket; the pressure step shrinks with it. Central
-    where the same two phases meet on both sides, one-sided next to a triple point, NaN if neither side has them.
+    The temperature bracket is at most +-width relative, half the narrower of the two neighboring fields. A field a fraction of a kelvin wide next to a triple point then still holds the bracket, and the pressure step shrinks with it. Central where the same two phases meet on both sides, one-sided next to a triple point. A boundary too steep in T for the bracket goes to _dlnT_tr_dlnP_steep.
     """
     eps = min(1e-4, width)
     dlnP = min(_DLNP, eps / 20)
@@ -161,23 +159,44 @@ def _dlnT_tr_dlnP(material, P, T_tr, label_lo, label_hi, width=1e-4):
             T_at[sign] = _transition(material, P_i, T_a, T_b, label_lo)
     lo, hi = min(T_at), max(T_at)
     if lo == hi:
-        return np.nan
+        return _dlnT_tr_dlnP_steep(material, P, T_tr, label_lo, label_hi, eps)
     return np.log(T_at[hi] / T_at[lo]) / np.log((1 + hi * dlnP) / (1 + lo * dlnP))
+
+
+def _dlnT_tr_dlnP_steep(material, P, T_tr, label_lo, label_hi, eps):
+    """Slope of a boundary too steep in T for a temperature bracket: the inverse of d ln P_tr / d ln T, from transition pressures bisected at T_tr (1 +- eps). NaN if the two phases do not meet within 0.1% of P on both sides."""
+    lnP = []
+    for sign in (-1, 1):
+        T_i = T_tr * (1 + sign * eps)
+        for w in (1e-6, 1e-5, 1e-4, 1e-3):
+            P_a, P_b = P * (1 - w), P * (1 + w)
+            l_a = material.phase(P_a, T_i)
+            if {l_a, material.phase(P_b, T_i)} == {label_lo, label_hi}:
+                break
+        else:
+            return np.nan
+        while P_b - P_a > _REL_TOL_T * P_b:
+            mid = 0.5 * (P_a + P_b)
+            if material.phase(mid, T_i) == l_a:
+                P_a = mid
+            else:
+                P_b = mid
+        lnP.append(np.log(0.5 * (P_a + P_b)))
+    dlnP_dlnT = (lnP[1] - lnP[0]) / np.log((1 + eps) / (1 - eps))
+    return 1.0 / dlnP_dlnT if dlnP_dlnT != 0 else np.nan
 
 
 def _invert(eos, P, S, T_a, T_b, s_a, s_b, T_lo=None, T_hi=None):
     """T with s(P, T) = S, or NaN if no root converges. Returns (T, s(T)).
 
-    The first guess interpolates between (T_a, s_a) and (T_b, s_b), the table nodes around S. The solve brackets
-    [T_lo, T_hi], by default the same nodes; the caller widens it by a node on each side, since the 9-digit table
-    entropy can put a node value on the wrong side of S.
+    The first guess interpolates between (T_a, s_a) and (T_b, s_b), the table nodes around S. The solve brackets [T_lo, T_hi], by default the same nodes. The caller widens it by a node on each side, because the 9-digit table entropy can put a node value on the wrong side of S.
 
-    Newton steps in ln T use (d ln T / dS)_P = 1 / C_P. A step that leaves the bracket, or that does not halve the previous one, is replaced by bisection (rtsafe of Press et al. 2007, Sect. 9.4), so a C_P that disagrees with T ds/dT, as in parts of the AQUA water table, slows the solve without misleading it.
+    Newton steps in ln T use (d ln T / dS)_P = 1 / C_P. A step that leaves the bracket, or that does not halve the previous one, is replaced by bisection (rtsafe of Press et al. 2007, Sect. 9.4). A C_P that disagrees with T ds/dT, as in parts of the AQUA water table, then slows the solve without misleading it. The solve stops at 1e-12 of the largest of |s_a|, |s_b|, and |S|, or, once the bracket collapses, at 1e-8 of it.
     """
     x = np.log(T_a) + np.log(T_b / T_a) * np.clip((S - s_a) / (s_b - s_a), 0.0, 1.0) if s_b != s_a else 0.5 * np.log(T_a * T_b)
     lo, hi = np.log(T_lo or T_a), np.log(T_hi or T_b)
     dx_old = hi - lo
-    # The zero of S is a reference-state convention, so tolerances scale with the bracket's entropies, not with S
+    # Relative to the largest entropy at hand, which is finite where S itself crosses zero
     scale = max(abs(s_a), abs(s_b), abs(S), 1e-300)
     for _ in range(300):
         T = np.exp(x)
@@ -254,7 +273,9 @@ def _segments(material, P, T_nodes, s_nodes, labels):
             width = 0.5 * min(band['T_tr'] - lo['T'][0], run['T_hi'] - band['T_tr']) / band['T_tr']
             band['nabla_ad'] = _dlnT_tr_dlnP(material, P, band['T_tr'], band['lo'], band['hi'], width)
             pieces.append(band)
-        pieces.append({'kind': 'phase', 'label': run['label'], 'eos': eos, 'T': T_curve, 's': s_curve})
+        # An endpoint where the EoS has no entropy makes the run unusable, and its nodes become failed rows
+        pieces.append({'kind': 'phase', 'label': run['label'], 'eos': eos, 'T': T_curve, 's': s_curve,
+                       'broken': not np.isfinite(s_curve).all()})
     return pieces
 
 
@@ -281,6 +302,14 @@ def invert_isobar(material, P, T_nodes, s_nodes, labels, S_nodes):
     pieces = _segments(material, P, T_nodes, s_nodes, labels)
     extras = material.extras
     nan_row = {q: np.nan for q in QUANTITIES + extras}
+    # A broken run covers the whole gap to its neighboring runs: none of its nodes can go missing without a row
+    for j, piece in enumerate(pieces):
+        if piece['kind'] == 'phase' and piece['broken']:
+            prev = next((q for q in reversed(pieces[:j]) if q['kind'] == 'phase'), None)
+            nxt = next((q for q in pieces[j + 1:] if q['kind'] == 'phase'), None)
+            lo = np.nanmax(prev['s']) if prev is not None else np.nanmin(piece['s'])
+            hi = np.nanmin(nxt['s']) if nxt is not None else np.nanmax(piece['s'])
+            piece['range'] = (lo, hi)
     rows = []
     for k, S in enumerate(S_nodes):
         hits = []
@@ -290,6 +319,10 @@ def invert_isobar(material, P, T_nodes, s_nodes, labels, S_nodes):
                     hits.append((piece, None))
                 continue
             s_curve = piece['s']
+            if piece['broken']:
+                if piece['range'][0] < S <= piece['range'][1]:
+                    hits.append((piece, None))
+                continue
             if not s_curve.min() <= S <= s_curve.max():
                 continue
             above = s_curve >= S
@@ -314,10 +347,15 @@ def invert_isobar(material, P, T_nodes, s_nodes, labels, S_nodes):
             rows.append({'P': P, 's': S, 'T': piece['T_tr'], **row, 'phase': f"{piece['lo']}+{piece['hi']}",
                          'x': x, 'k': k, 's_eos': S, 'kind': 'band'})
             continue
+        if piece['broken']:
+            rows.append({'P': P, 's': S, 'T': np.nan, **nan_row, 'phase': 'failed',
+                         'x': np.nan, 'k': k, 's_eos': np.nan, 'kind': 'failed'})
+            continue
         T_curve, s_curve = piece['T'], piece['s']
         T, s_eos = _invert(piece['eos'], P, S, T_curve[i], T_curve[i + 1], s_curve[i], s_curve[i + 1],
                            T_curve[max(i - 1, 0)], T_curve[min(i + 2, T_curve.size - 1)])
-        if not np.isfinite(T):
+        # A field that opens and closes inside one sample interval (A to B to A) is not seen by the run search
+        if not np.isfinite(T) or (material.bands and material.phase(P, T) != piece['label']):
             rows.append({'P': P, 's': S, 'T': np.nan, **nan_row, 'phase': 'failed',
                          'x': np.nan, 'k': k, 's_eos': np.nan, 'kind': 'failed'})
             continue
@@ -363,10 +401,10 @@ def iter_isobars(name, pt_table, axis, processes=1, water_table=None, rows_subse
     name : str
         'iron', 'mgsio3', or 'water'.
     pt_table : str
-        Path of the P-T table whose isobars seed the inversion; its rows become the pressure rows of the P-S table.
+        Path of the P-T table whose isobars seed the inversion. Its rows become the pressure rows of the P-S table.
     axis : EntropyAxis
     processes : int
-        Worker processes; each builds its own EoS instances.
+        Worker processes, each with its own EoS instances.
     water_table : str, optional
         AQUA P-T table, for water.
     rows_subset : array_like of int, optional
