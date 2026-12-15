@@ -38,8 +38,8 @@ def _select(cols, mask):
     return {k: v[mask] for k, v in cols.items()}
 
 
-def table_consistency_problems(rows, rel_tol=0.1):
-    """Return the list of failure messages, one per broken rule, empty if the rows pass. rows is a list of row dicts or a dict of column arrays."""
+def table_consistency_problems(rows, rel_tol=0.1, exempt=None):
+    """Return the list of failure messages, one per broken rule, empty if the rows pass. rows is a list of row dicts or a dict of column arrays. exempt, a function of the columns returning a boolean array, takes rows out of the entropy_isotherm rule, for a documented limit of the EoS where s and alpha disagree in sign. A step that touches an exempt row is skipped."""
     cols = as_columns(rows)
     if not cols:
         return []
@@ -48,6 +48,7 @@ def table_consistency_problems(rows, rel_tol=0.1):
     moduli = 'K_T' in cols
     q = {k: np.asarray(cols[k], dtype=float) for k in QUANTITIES + (MODULI if moduli else ())}
     phase = np.asarray(cols['phase'])
+    exempt_rows = np.zeros(P.size, bool) if exempt is None else np.asarray(exempt(cols), bool)
     problems = []
 
     def report(rule, bad, what, idx):
@@ -104,7 +105,8 @@ def table_consistency_problems(rows, rel_tol=0.1):
         bad = step & ~(np.diff(q['rho'][o]) > 0)
         report('density_isotherm', bad, "density not rising with P along the isotherm", o)
         expands = (q['alpha'][o][1:] > 0) & (q['alpha'][o][:-1] > 0)
-        bad = step & expands & ~(np.diff(q['s'][o]) < 0)
+        kept = ~exempt_rows[o][1:] & ~exempt_rows[o][:-1]
+        bad = step & expands & kept & ~(np.diff(q['s'][o]) < 0)
         report('entropy_isotherm', bad, "entropy not falling with P along the isotherm where alpha > 0", o)
 
         if moduli:
@@ -117,9 +119,9 @@ def table_consistency_problems(rows, rel_tol=0.1):
     return problems
 
 
-def check_table_consistency(rows, label, rel_tol=0.1, strict=True):
-    """Raise ValueError if the rows of a table break any rule, otherwise print a one-line pass report. With strict=False the failures are printed and the table can still be written, for a table with known open defects."""
-    problems = table_consistency_problems(rows, rel_tol=rel_tol)
+def check_table_consistency(rows, label, rel_tol=0.1, strict=True, exempt=None):
+    """Raise ValueError if the rows of a table break any rule, otherwise print a one-line pass report. With strict=False the failures are printed and the table can still be written, for a table with known open defects. exempt is passed to table_consistency_problems."""
+    problems = table_consistency_problems(rows, rel_tol=rel_tol, exempt=exempt)
     n = len(rows['P']) if isinstance(rows, dict) else len(rows)
     if problems:
         message = f"{label} fails the thermodynamic consistency check:\n  " + "\n  ".join(problems)
