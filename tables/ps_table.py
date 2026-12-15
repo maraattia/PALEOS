@@ -3,6 +3,7 @@ Generate a PALEOS pressure-entropy table from the P-T table of the same material
 
     python ps_table.py iron --ppd 150 --processes 12
     python ps_table.py water --ppd 150 --water-table /path/to/aqua_eos_pt_v1_0.dat
+    python ps_table.py mgsio3 --branch liquid --ppd 150
 
 The P-T table must sit next to this script (or be given with --pt-table) and come from the same EoS code (no change to the EoS modules between the two), since its isobars seed the inversion and its rows become the pressure rows of the P-S table.
 """
@@ -36,6 +37,8 @@ ERROR = {
     ('mgsio3', 600): (2400, ('4e-6', '1e-5', '5e-4'), ('3e-6', '9e-6', '2e-4')),
     ('water', 150): (1985, ('6e-6', '2e-3', '2e-2'), ('1e-5', '4e-2', '6e-1')),
 }
+# The same for the separate solid and liquid tables, keyed (material, ppd, branch)
+BRANCH_ERROR = {}
 
 TITLE = {'iron': 'iron', 'mgsio3': 'MgSiO3', 'water': 'water'}
 SUBSTANCE = {'iron': 'pure iron over the planetary core phase diagram',
@@ -63,6 +66,23 @@ KNOWN_LIMITS = {
         "Above 631 GPa and below 295 K, AQUA holds the Mazevet et al. (2019) fit at its 300 K values, s does not change with T, and the isobar starts at the entropy of that hold. Between 316 and 631 GPa the blend with French & Redmer (2015) keeps s rising with T.",
         INHERITED,
     ],
+}
+SUPERHEATED = "Above T_m(P) the solid is superheated, a metastable state that the EoS of each phase continues without calibration there."
+SUPERCOOLED = "Below T_m(P) the liquid is supercooled, a metastable state that the liquid EoS continues without calibration there."
+BRANCH_SUBSTANCE = {
+    ('iron', 'solid'): "solid iron, continued above its melting curve in the phase stable just below T_m(P)",
+    ('iron', 'liquid'): "liquid iron, continued below its melting curve",
+    ('mgsio3', 'solid'): "solid MgSiO3, continued above its melting curve in the phase stable just below T_m(P)",
+    ('mgsio3', 'liquid'): "liquid MgSiO3, continued below its melting curve",
+}
+BRANCH_LIMITS = {
+    ('iron', 'solid'): [
+        KNOWN_LIMITS['iron'][0],
+        "The solid-solid boundaries are fits from the literature, not crossings of the Gibbs energies of the two phases. Across the alpha-epsilon and epsilon-gamma bands the change of u + P v therefore differs from T_tr times the change of s by a factor of 0.6 to 1.8, and nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
+        SUPERHEATED, INHERITED],
+    ('iron', 'liquid'): [SUPERCOOLED, INHERITED],
+    ('mgsio3', 'solid'): [KNOWN_LIMITS['mgsio3'][0], KNOWN_LIMITS['mgsio3'][1], SUPERHEATED, INHERITED],
+    ('mgsio3', 'liquid'): [SUPERCOOLED, INHERITED],
 }
 
 
@@ -116,8 +136,12 @@ def commit_id():
                           capture_output=True, text=True, check=True).stdout.strip()
 
 
-def header(args, axis, labels, n_rows, pt_table, n_P, commit):
-    timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+def labels_have_bands(labels):
+    return any('+' in l for l in labels)
+
+
+def header(args, axis, labels, n_rows, pt_table, n_P, commit, timestamp=None):
+    timestamp = timestamp or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     cols = columns(args.material)
     units = {'P': "Pressure [Pa]", 's': "Specific entropy [J/(kg·K)], the node value", 'T': "Temperature [K]",
              'rho': "Density [kg/m³]", 'u': "Specific internal energy [J/kg]",
@@ -133,7 +157,8 @@ def header(args, axis, labels, n_rows, pt_table, n_P, commit):
     top = [('Release', args.release), ('Release DOI', args.release_doi),
            ('Reference', "Attia et al. (2026), A&A 713, A225"), ('Article DOI', "10.1051/0004-6361/202660790"),
            ('Code', f"https://github.com/maraattia/PALEOS, commit {commit}")]
-    n_err, (T_med, T_p99, T_max), (r_med, r_p99, r_max) = ERROR[(args.material, args.ppd)]
+    branch = args.branch
+    error = BRANCH_ERROR.get((args.material, args.ppd, branch)) if branch else ERROR[(args.material, args.ppd)]
     usage = [('code', line) for line in [
         "import numpy as np",
         "import pandas as pd",
@@ -160,8 +185,19 @@ def header(args, axis, labels, n_rows, pt_table, n_P, commit):
         "P_q, s_q = 100e9, 1000.0  # 100 GPa, 1000 J/(kg K)",
         "T_q = interp_T([[np.log10(P_q), np.arcsinh(s_q / S0)]])[0]",
     ]]
-    return format_header(f"PALEOS {TITLE[args.material]} equation of state pressure-entropy table", top, [
-        ('Description', [f"Temperature, thermodynamic properties, and elastic moduli of {SUBSTANCE[args.material]} as functions of pressure and specific entropy, for interpolation in planetary interior and evolution models. Each isobar of the P-T table is inverted for T(P, s) with the PALEOS equation of state."]),
+    title = f"PALEOS {branch + ' ' if branch else ''}{TITLE[args.material]} equation of state pressure-entropy table"
+    what = BRANCH_SUBSTANCE[(args.material, branch)] if branch else SUBSTANCE[args.material]
+    notes = [('-', "Interpolate bilinearly in `(log10 P, asinh(s / S0))`.")]
+    if args.material != 'water' and labels_have_bands(labels):
+        notes.append(('-', "In a coexistence band T is the transition temperature, 1/rho and u follow the lever rule in x, nabla_ad is the slope `d ln T_tr / d ln P` of the boundary, and cp, cv, alpha, K_T, K_S, and mu are NaN. Across a band edge T, rho, and u keep their values and change slope, and the quantities that are NaN in the band make an interpolated value NaN in any cell that touches the band."))
+    if error:
+        n_err, (T_med, T_p99, T_max), (r_med, r_p99, r_max) = error
+        notes.append(('-', f"Bilinear interpolation differs from the EoS by a median relative error of {T_med} in T and {r_med} in rho, a 99th percentile of {T_p99} and {r_p99}, and a maximum of {T_max} and {r_max}, measured at {n_err:,} control points drawn uniformly in `(log10 P, asinh(s / S0))` with `ps_accuracy.py`. " + ("The largest errors are across the transitions that AQUA spreads over one of its cells, where rho can be off by more than half." if args.material == 'water' else "The largest errors are in cells that hold a band edge or a phase boundary.")))
+    else:
+        print("WARNING: no measured interpolation error for this table, the header leaves it out")
+    limits = BRANCH_LIMITS[(args.material, branch)] if branch else KNOWN_LIMITS[args.material]
+    return format_header(title, top, [
+        ('Description', [f"Temperature, thermodynamic properties, and elastic moduli of {what} as functions of pressure and specific entropy, for interpolation in planetary interior and evolution models. Each isobar of the P-T table is inverted for T(P, s) with the PALEOS equation of state."]),
         ('Generation', [
             ('Generated', timestamp),
             ('Source', f"`{os.path.basename(pt_table)}` of the same release, whose isobars are the pressure rows"),
@@ -177,12 +213,8 @@ def header(args, axis, labels, n_rows, pt_table, n_P, commit):
         ('Columns', [(f"{i:>2}  {c}", units[c]) for i, c in enumerate(cols, start=1)]),
         ('Phase codes', phase_codes(labels)),
         ('Sources', [('EoS', f"as in the header of `{os.path.basename(pt_table)}`")]),
-        ('Interpolation notes', [
-            ('-', "Interpolate bilinearly in `(log10 P, asinh(s / S0))`."),
-            *([('-', "In a coexistence band T is the transition temperature, 1/rho and u follow the lever rule in x, nabla_ad is the slope `d ln T_tr / d ln P` of the boundary, and cp, cv, alpha, K_T, K_S, and mu are NaN. Across a band edge T, rho, and u keep their values and change slope, and the quantities that are NaN in the band make an interpolated value NaN in any cell that touches the band.")] if args.material != 'water' else []),
-            ('-', f"Bilinear interpolation differs from the EoS by a median relative error of {T_med} in T and {r_med} in rho, a 99th percentile of {T_p99} and {r_p99}, and a maximum of {T_max} and {r_max}, measured at {n_err:,} control points drawn uniformly in `(log10 P, asinh(s / S0))` with `ps_accuracy.py`. " + ("The largest errors are across the transitions that AQUA spreads over one of its cells, where rho can be off by more than half." if args.material == 'water' else "The largest errors are in cells that hold a band edge or a phase boundary.")),
-        ]),
-        ('Known limits', [('-', t) for t in KNOWN_LIMITS[args.material]]),
+        ('Interpolation notes', notes),
+        ('Known limits', [('-', t) for t in limits]),
         ('Usage example (Python)', usage),
     ])
 
@@ -195,19 +227,37 @@ def main():
     ap.add_argument('--output')
     ap.add_argument('--water-table')
     ap.add_argument('--processes', type=int, default=os.cpu_count())
-    ap.add_argument('--release', default="PALEOS EoS tables v2.0.0")
-    ap.add_argument('--release-doi', default="10.5281/zenodo.24929219 (all versions: 10.5281/zenodo.19000315)")
+    ap.add_argument('--branch', choices=['solid', 'liquid'],
+                    help="iron and MgSiO3: invert the separate solid or liquid table of twophase_table.py")
+    ap.add_argument('--release')
+    ap.add_argument('--release-doi')
+    ap.add_argument('--rewrite-header', action='store_true',
+                    help="rebuild the header of an existing table, keeping its rows, generation time, and commit")
     args = ap.parse_args()
+    if args.branch and args.material == 'water':
+        ap.error("water has no solid and liquid tables")
+    if args.branch:
+        from twophase_table import RELEASE, RELEASE_DOI
+        args.release, args.release_doi = args.release or RELEASE, args.release_doi or RELEASE_DOI
+    else:
+        args.release = args.release or "PALEOS EoS tables v2.0.0"
+        args.release_doi = args.release_doi or "10.5281/zenodo.24929219 (all versions: 10.5281/zenodo.19000315)"
     suffix = '_highres' if args.ppd == 600 else ''
-    pt_table = args.pt_table or os.path.join(HERE, f"paleos_{args.material}_eos_table_pt{suffix}.dat")
-    args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_eos_table_ps{suffix}.dat")
+    if args.branch:
+        pt_table = args.pt_table or os.path.join(HERE, f"paleos_{args.material}_tables_pt_proteus_{args.branch}{suffix}.dat")
+        args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_tables_ps_proteus_{args.branch}{suffix}.dat")
+    else:
+        pt_table = args.pt_table or os.path.join(HERE, f"paleos_{args.material}_eos_table_pt{suffix}.dat")
+        args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_eos_table_ps{suffix}.dat")
 
     S0, du = AXIS[args.material]
     if args.ppd == 600:
         du = du / 4
     P_rows, _, s, _ = read_pt_table(pt_table)
     axis = EntropyAxis(S0, du, np.nanmin(s), np.nanmax(s))
-    print(f"{args.material}: {P_rows.size} isobars x {len(axis)} entropy nodes, {args.processes} processes", flush=True)
+    if args.rewrite_header:
+        return rewrite_header(args, axis, pt_table, P_rows.size)
+    print(f"{args.material}{' ' + args.branch if args.branch else ''}: {P_rows.size} isobars x {len(axis)} entropy nodes, {args.processes} processes", flush=True)
 
     # The header names the code a run starts with, whatever the tree holds when it ends
     commit = commit_id()
@@ -218,7 +268,7 @@ def main():
     stat = os.stat(pt_table)
     meta = {'material': args.material, 'ppd': args.ppd, 'S0': axis.S0, 'du': axis.du, 'k': [int(axis.k[0]), int(axis.k[-1])],
             'pt_table': os.path.basename(pt_table), 'pt_size': stat.st_size, 'pt_mtime': stat.st_mtime, 'commit': commit,
-            'code': code_digest(), 'chunk': CHUNK, 'water_table': file_identity(args.water_table)}
+            'code': code_digest(), 'chunk': CHUNK, 'water_table': file_identity(args.water_table), 'branch': args.branch}
     if os.path.isdir(parts):
         with open(os.path.join(parts, 'meta.json')) as f:
             if json.load(f) != meta:
@@ -245,7 +295,8 @@ def main():
 
     chunk_of = {i: c for c, idx in enumerate(chunks) for i in idx}
     buffer, n_seen = [], 0
-    for i, rows in zip(pending, iter_isobars(args.material, pt_table, axis, args.processes, args.water_table, rows_subset=pending)):
+    for i, rows in zip(pending, iter_isobars(args.material, pt_table, axis, args.processes, args.water_table, rows_subset=pending,
+                                                    branch=args.branch)):
         buffer += rows
         n_seen += 1
         c = chunk_of[i]
@@ -264,16 +315,22 @@ def main():
     n_rows = int(np.sum(arrays['kind'] != 'failed'))
 
     exempt = None
-    if args.material == 'iron':
+    if args.material == 'iron' and args.branch != 'liquid':
         hcp = Material('iron')._map['solid-epsilon']
         exempt = lambda c: (np.fromiter(('epsilon' in p for p in c['phase']), bool, len(c['phase']))
                             & (hcp.P_low <= c['P']) & (c['P'] <= hcp.P_high))
     allow = None
-    if args.material == 'mgsio3':
+    if args.material == 'mgsio3' and args.branch != 'liquid':
         # The three pyroxene boundaries meet pairwise between 6.4995 and 6.5137 GPa (see the known limits)
         allow = lambda c: (6.4995e9 <= c['P']) & (c['P'] <= 6.5137e9)
-    check_ps_table(arrays, os.path.basename(args.output), strict=args.material != 'water', exempt=exempt,
-                   allow_multivalued=allow)
+    # A table of a few isobars (tasks with --pt-table) is checked in runs of consecutive rows, so no stencil spans a gap
+    lp = np.log10(P_rows)
+    cuts = np.flatnonzero(np.diff(lp) > 1.5 / args.ppd) + 1
+    for block in np.split(np.arange(P_rows.size), cuts):
+        sel = np.isin(arrays['P'], P_rows[block])
+        label = os.path.basename(args.output) + (f" near {P_rows[block[len(block) // 2]]:.3e} Pa" if cuts.size else '')
+        check_ps_table({k: v[sel] for k, v in arrays.items()}, label, strict=args.material != 'water', exempt=exempt,
+                       allow_multivalued=allow)
     del arrays, store
     with open(args.output + '.tmp', 'w') as f:
         f.write(header(args, axis, labels, n_rows, pt_table, P_rows.size, commit))
@@ -284,6 +341,35 @@ def main():
     os.replace(args.output + '.tmp', args.output)
     shutil.rmtree(parts)
     print(f"Wrote {args.output} ({os.path.getsize(args.output) / 1e6:.1f} MB)")
+
+
+def rewrite_header(args, axis, pt_table, n_P):
+    """Replace the header of args.output with the current one, keeping the rows, the generation time, and the commit."""
+    timestamp = commit = None
+    with open(args.output) as f:
+        for line in f:
+            if not line.startswith('#'):
+                break
+            if line.startswith('#   Generated'):
+                timestamp = line.split(':', 1)[1].strip()
+            if line.startswith('# Code'):
+                commit = line.rsplit('commit', 1)[1].strip()
+    import pandas as pd
+    labels, n_rows = set(), 0
+    for chunk in pd.read_csv(args.output, comment='#', sep=r'\s+', header=None, usecols=[9], names=['phase'],
+                             dtype=str, chunksize=2_000_000):
+        labels |= set(chunk['phase'].unique())
+        n_rows += len(chunk)
+    with open(args.output) as f, open(args.output + '.tmp', 'w') as out:
+        out.write(header(args, axis, labels, n_rows, pt_table, n_P, commit, timestamp))
+        out.write('# ' + ' '.join(columns(args.material)) + '\n')
+        for line in f:
+            if not line.startswith('#'):
+                out.write(line)
+                shutil.copyfileobj(f, out, 1 << 24)
+                break
+    os.replace(args.output + '.tmp', args.output)
+    print(f"Rewrote the header of {args.output} ({n_rows:,} rows)")
 
 
 if __name__ == '__main__':

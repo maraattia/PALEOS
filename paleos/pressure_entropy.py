@@ -51,6 +51,8 @@ class Material:
         Path to the AQUA P-T table, required for water.
     wrapper : IronEoS, MgSiO3EoS, or WaterEoS, optional
         An existing wrapper to reuse, which saves building the RTpress liquid or loading the AQUA table again.
+    branch : {'solid', 'liquid'}, optional
+        For iron and MgSiO3, follow one side of melting: the solid phase of get_<material>_solid_phase, or the liquid at every temperature. By default the stable phase.
     """
 
     _IRON_LABELS = {
@@ -58,17 +60,19 @@ class Material:
         'solid-gamma': 'solid-gamma-fcc', 'solid-epsilon': 'solid-epsilon-hcp', 'liquid': 'liquid',
     }
 
-    def __init__(self, name, water_table=None, wrapper=None):
+    def __init__(self, name, water_table=None, wrapper=None, branch=None):
         self.name = name
+        if branch is not None and (name == 'water' or branch not in ('solid', 'liquid')):
+            raise ValueError(f"no {branch!r} branch for {name}")
         if name == 'iron':
-            from paleos.iron_eos import IronEoS
+            from paleos.iron_eos import IronEoS, get_iron_solid_phase as solid_phase
             wrapper = wrapper or IronEoS()
             self._map = wrapper._phase_eos_map
             self._phase = wrapper.phase
             self.labels = dict(self._IRON_LABELS)
             self.bands = True
         elif name == 'mgsio3':
-            from paleos.mgsio3_eos import MgSiO3EoS
+            from paleos.mgsio3_eos import MgSiO3EoS, get_mgsio3_solid_phase as solid_phase
             wrapper = wrapper or MgSiO3EoS()
             self._map = wrapper._phase_eos_map
             self._phase = wrapper.phase
@@ -85,6 +89,11 @@ class Material:
             self.bands = False
         else:
             raise ValueError(f"unknown material {name!r}")
+        if branch == 'solid':
+            self._phase = solid_phase
+        elif branch == 'liquid':
+            self._phase = lambda P, T: 'liquid'
+        self.branch = branch
         self.extras = WATER_EXTRAS if name == 'water' else ()
         # The AQUA nabla_ad column disagrees with the corrected entropy, and T(P, S) follows the entropy
         self.nabla_from_entropy = name == 'water'
@@ -374,8 +383,8 @@ def invert_isobar(material, P, T_nodes, s_nodes, labels, S_nodes):
 _WORKER = {}
 
 
-def _init_worker(name, water_table):
-    _WORKER['material'] = Material(name, water_table)
+def _init_worker(name, water_table, branch=None):
+    _WORKER['material'] = Material(name, water_table, branch=branch)
 
 
 def _work(args):
@@ -398,7 +407,7 @@ def read_pt_table(path):
     return 10.0 ** P_rows, 10.0 ** T_axis, s, phase
 
 
-def iter_isobars(name, pt_table, axis, processes=1, water_table=None, rows_subset=None):
+def iter_isobars(name, pt_table, axis, processes=1, water_table=None, rows_subset=None, branch=None):
     """Rows of each isobar of the P-S table, one list per isobar in order of rising pressure, as the workers finish them.
 
     Parameters
@@ -414,23 +423,25 @@ def iter_isobars(name, pt_table, axis, processes=1, water_table=None, rows_subse
         AQUA P-T table, for water.
     rows_subset : array_like of int, optional
         Indices of the isobars to invert, for tests and resolution studies.
+    branch : {'solid', 'liquid'}, optional
+        Side of melting for iron and MgSiO3 (see Material), for the P-T table of that side.
     """
     P_rows, T_axis, s, phase = read_pt_table(pt_table)
     idx = np.arange(P_rows.size) if rows_subset is None else np.asarray(rows_subset)
     tasks = ((P_rows[i], T_axis, s[i], phase[i], axis.S) for i in idx)
     if processes == 1:
-        _init_worker(name, water_table)
+        _init_worker(name, water_table, branch)
         for t in tasks:
             yield _work(t)
         return
     import multiprocessing as mp
-    with mp.get_context('fork').Pool(processes, initializer=_init_worker, initargs=(name, water_table)) as pool:
+    with mp.get_context('fork').Pool(processes, initializer=_init_worker, initargs=(name, water_table, branch)) as pool:
         yield from pool.imap(_work, tasks, chunksize=1)
 
 
-def build_rows(name, pt_table, axis, processes=1, water_table=None, rows_subset=None):
+def build_rows(name, pt_table, axis, processes=1, water_table=None, rows_subset=None, branch=None):
     """All rows of the P-S table of one material as a list of dicts (see iter_isobars for the arguments)."""
-    return [r for rows in iter_isobars(name, pt_table, axis, processes, water_table, rows_subset) for r in rows]
+    return [r for rows in iter_isobars(name, pt_table, axis, processes, water_table, rows_subset, branch) for r in rows]
 
 
 CHECK_KEYS = ('P', 's', 'T', 'rho', 'u', 'cp', 'cv', 'alpha', 'nabla_ad', 'K_T', 'K_S', 'mu', 'x', 's_eos')
