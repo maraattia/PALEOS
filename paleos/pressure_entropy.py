@@ -1,11 +1,7 @@
 """
 Pressure-entropy tables: temperature and every tabulated property as functions of pressure and specific entropy.
 
-Each isobar of a PALEOS P-T table is inverted for T(P, S). Along an isobar the entropy of the stable phase rises with T inside a phase where C_P > 0 and jumps upward at a first-order transition where Delta S > 0. Where both hold, T(P, S) is single valued and non-decreasing. A transition at T_tr(P) opens a coexistence band between the entropies S_lo and S_hi of the two phases at T_tr. Inside the band T = T_tr, the specific volume and internal energy follow the lever rule in the mass fraction x = (S - S_lo) / (S_hi - S_lo) of the high-entropy phase, and the isentrope follows the boundary, nabla_ad = d ln T_tr / d ln P. C_P, C_V, alpha, K_T, K_S, and mu have no single-phase value there and are NaN.
-
-The P-T table seeds each inversion and the equation of state refines it: transition temperatures come from bisecting the material's own phase function, and T(P, S) from safeguarded Newton steps on the entropy of the phase class, (d ln T / dS)_P = 1 / C_P. Water is one tabulated EoS, AQUA, which spreads each first-order transition over one of its own cells: its entropy is continuous across phase changes, and they open no band. Where either condition above fails (s falling on heating within a phase, as in AQUA between 16 and 27 GPa, or Delta S < 0 across a transition, as at the MgSiO3 pyroxene triple point), the isobar reaches an entropy more than once, and the node is written as NaN with the phase label 'multivalued'.
-
-Entropy nodes are uniform in u = asinh(S / S0), linear for |S| << S0 and logarithmic for |S| >> S0. The zero of S is set by the reference states. S0 and the node step are chosen per material from the resolution of the P-T table.
+Each isobar of a PALEOS P-T table seeds an inversion for T(P, S), refined with the EoS: transition temperatures by bisecting the material's phase function, T within a phase by safeguarded Newton steps on the entropy. A first-order transition with Delta S > 0 opens a coexistence band at T_tr(P), where 1/rho and u follow the lever rule in the mass fraction x of the high-entropy phase, nabla_ad = d ln T_tr / d ln P, and C_P, C_V, alpha, K_T, K_S, and mu are NaN. A node whose entropy the isobar reaches more than once is 'multivalued', and a node the inversion cannot place is 'failed'. Water (AQUA) has no bands, and its nabla_ad comes from the corrected entropy. Entropy nodes are uniform in asinh(S / S0).
 """
 
 import numpy as np
@@ -191,9 +187,7 @@ def _dlnT_tr_dlnP_steep(material, P, T_tr, label_lo, label_hi, eps):
 def _invert(eos, P, S, T_a, T_b, s_a, s_b, T_lo=None, T_hi=None):
     """T with s(P, T) = S, or NaN if no root converges. Returns (T, s(T)).
 
-    The first guess interpolates between (T_a, s_a) and (T_b, s_b), the table nodes around S. The solve brackets [T_lo, T_hi], by default the same nodes. The caller widens it by a node on each side, because the 9-digit table entropy can put a node value on the wrong side of S.
-
-    Newton steps in ln T use (d ln T / dS)_P = 1 / C_P. A step that leaves the bracket, or that does not halve the previous one, is replaced by bisection (rtsafe of Press et al. 2007, Sect. 9.4). A C_P that disagrees with T ds/dT, as in parts of the AQUA water table, then slows the solve without misleading it. The solve stops at 1e-12 of the largest of |s_a|, |s_b|, and |S|, or, once the bracket collapses, at 1e-8 of it.
+    Starts from the interpolation between the table nodes (T_a, s_a) and (T_b, s_b) and solves within [T_lo, T_hi]. Newton steps in ln T use 1 / C_P, and a step that leaves the bracket or does not halve the previous one becomes bisection (rtsafe, Press et al. 2007, Sect. 9.4), which keeps a C_P that disagrees with T ds/dT from misleading the solve. Converged at 1e-12 of the largest of |s_a|, |s_b|, and |S|, or 1e-8 once the bracket collapses.
     """
     x = np.log(T_a) + np.log(T_b / T_a) * np.clip((S - s_a) / (s_b - s_a), 0.0, 1.0) if s_b != s_a else 0.5 * np.log(T_a * T_b)
     lo, hi = np.log(T_lo or T_a), np.log(T_hi or T_b)
