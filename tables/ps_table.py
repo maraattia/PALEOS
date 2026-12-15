@@ -57,7 +57,7 @@ KNOWN_LIMITS = {
         INHERITED,
     ],
     'water': [
-        "nabla_ad is `(d ln T / d ln P)_s` of the corrected entropy, consistent with T(P, s). It is not the AQUA column of the P-T table, from which it differs by more than a factor of 2, or in sign, at about a quarter of the nodes, and it does not equal `P alpha / (rho cp)` with the AQUA alpha and cp.",
+        "nabla_ad is `(d ln T / d ln P)_s` of the corrected entropy, consistent with T(P, s). It is not the AQUA column of the P-T table, from which it differs by more than a factor of 2, or in sign, at about a quarter of the nodes, and it does not equal `P alpha / (rho cp)` with the AQUA alpha and cp. It is NaN at 847 nodes where s does not rise with T across its difference stencil.",
         "AQUA spreads each first-order transition over one of its own cells, and this table follows it. At 1 bar, 164 nodes between 360 and 383 K span the entropy of boiling, and rho falls continuously from 967 to 0.6 kg/m³ across them, far from the two-phase lever rule.",
         "Where AQUA's entropy falls on heating, between 16 and 27 GPa near 850 K, an entropy is reached more than once along the isobar and the node is 'multivalued'.",
         "Above about 640 GPa, s does not change with T from 100 K to about 293 K, where AQUA holds the Mazevet et al. (2019) fit at its 300 K values, and the isobar starts at the entropy of that hold. Between 316 and 631 GPa s still rises with T.",
@@ -116,9 +116,8 @@ def commit_id():
                           capture_output=True, text=True, check=True).stdout.strip()
 
 
-def header(args, axis, labels, n_rows, pt_table, n_P):
+def header(args, axis, labels, n_rows, pt_table, n_P, commit):
     timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    commit = commit_id()
     cols = columns(args.material)
     units = {'P': "Pressure [Pa]", 's': "Specific entropy [J/(kg·K)], the node value", 'T': "Temperature [K]",
              'rho': "Density [kg/m³]", 'u': "Specific internal energy [J/kg]",
@@ -210,12 +209,15 @@ def main():
     axis = EntropyAxis(S0, du, np.nanmin(s), np.nanmax(s))
     print(f"{args.material}: {P_rows.size} isobars x {len(axis)} entropy nodes, {args.processes} processes", flush=True)
 
+    # The header names the code a run starts with, whatever the tree holds when it ends
+    commit = commit_id()
+
     # Every CHUNK isobars, the text lines and the check columns go to <output>.parts, so a stopped run resumes
     # where it stopped and a 600 ppd table fits in memory
     parts = args.output + '.parts'
     stat = os.stat(pt_table)
     meta = {'material': args.material, 'ppd': args.ppd, 'S0': axis.S0, 'du': axis.du, 'k': [int(axis.k[0]), int(axis.k[-1])],
-            'pt_table': os.path.basename(pt_table), 'pt_size': stat.st_size, 'pt_mtime': stat.st_mtime, 'commit': commit_id(),
+            'pt_table': os.path.basename(pt_table), 'pt_size': stat.st_size, 'pt_mtime': stat.st_mtime, 'commit': commit,
             'code': code_digest(), 'chunk': CHUNK, 'water_table': file_identity(args.water_table)}
     if os.path.isdir(parts):
         with open(os.path.join(parts, 'meta.json')) as f:
@@ -274,7 +276,7 @@ def main():
                    allow_multivalued=allow)
     del arrays, store
     with open(args.output + '.tmp', 'w') as f:
-        f.write(header(args, axis, labels, n_rows, pt_table, P_rows.size))
+        f.write(header(args, axis, labels, n_rows, pt_table, P_rows.size, commit))
         f.write('# ' + ' '.join(columns(args.material)) + '\n')
         for c in range(len(chunks)):
             with open(chunk_path(c, 'txt')) as b:
