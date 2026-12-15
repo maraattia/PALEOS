@@ -37,8 +37,13 @@ ERROR = {
     ('mgsio3', 600): (2400, ('4e-6', '1e-5', '5e-4'), ('3e-6', '9e-6', '2e-4')),
     ('water', 150): (1985, ('6e-6', '2e-3', '2e-2'), ('1e-5', '4e-2', '6e-1')),
 }
-# The same for the separate solid and liquid tables, keyed (material, ppd, branch)
-BRANCH_ERROR = {}
+# The same for the separate solid and liquid tables, keyed (material, ppd, branch), from ps_accuracy.py --branch (15 December 2026)
+BRANCH_ERROR = {
+    ('iron', 150, 'solid'): (2528, ('1e-5', '8e-5', '1e-2'), ('1e-6', '6e-6', '2e-3')),
+    ('iron', 150, 'liquid'): (2175, ('2e-5', '4e-5', '5e-5'), ('2e-6', '6e-6', '1e-5')),
+    ('mgsio3', 150, 'solid'): (2308, ('4e-6', '4e-5', '8e-4'), ('2e-6', '5e-6', '4e-4')),
+    ('mgsio3', 150, 'liquid'): (2514, ('1e-5', '2e-4', '6e-4'), ('1e-6', '1e-4', '3e-4')),
+}
 
 TITLE = {'iron': 'iron', 'mgsio3': 'MgSiO3', 'water': 'water'}
 SUBSTANCE = {'iron': 'pure iron over the planetary core phase diagram',
