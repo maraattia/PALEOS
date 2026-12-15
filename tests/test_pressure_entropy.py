@@ -249,7 +249,7 @@ def test_allowed_multivalued_nodes_pass(iron_block):
 class _TwoPhase:
     """Two phases with s = 1000 ln T (+ 300 for B), B stable in [T_b0, T_b1): a minimal material for the failure paths."""
 
-    name, bands, labels, extras = 'toy', True, {'A': 'A', 'B': 'B'}, ()
+    name, bands, labels, extras, nabla_from_entropy = 'toy', True, {'A': 'A', 'B': 'B'}, (), False
 
     def __init__(self, T_b0, T_b1, gap=None):
         self.T_b0, self.T_b1, self.gap = T_b0, T_b1, gap
