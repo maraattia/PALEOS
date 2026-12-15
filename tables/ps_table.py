@@ -49,14 +49,14 @@ INHERITED = "Every limit listed in the header of the P-T table applies to the qu
 KNOWN_LIMITS = {
     'iron': [
         "Between 210 and 410 GPa the hcp properties blend Miozzi et al. (2020) and Hakim et al. (2018). T(P, s) follows the blended entropy, and the slope of an isentrope read from this table departs from nabla_ad in both directions: up to about 20 times larger below 300 K, up to about 5 times above 1000 K, and down to 0.04 times near melting.",
-        "The phase boundaries are fits from the literature, not crossings of the Gibbs energies of the two phases. Across a band the change of u + P v therefore differs from T_tr times the change of s, by a factor of 2 to 3 for melting below 10 GPa, 1.1 at 80 GPa, and 0.6 to 1.8 for the alpha-epsilon and epsilon-gamma bands. For the same reason nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
-        "On the melting curve liquid iron (Luo et al. 2024) is denser than the solid up to at least 80 GPa, by 6.9% at 1 bar and 2.5% at 80 GPa, so rho rises with s across the melting band there.",
+        "The phase boundaries are fits from the literature, not crossings of the Gibbs energies of the two phases. Across a band the change of u + P v therefore differs from T_tr times the change of s. For melting the factor is 2.4 to 3.0 below 10 GPa, 1.0 to 2.4 up to 98.5 GPa, 0.8 to 1.1 up to 1 TPa, and up to 4.6 above. It is 1.3 to 3.2 for the alpha-epsilon band, 2.3 at most above 300 K, and 0.55 to 1.3 for the epsilon-gamma band. For the same reason nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases, which has the opposite sign on the melting curve below 98.5 GPa.",
+        "On the melting curve liquid iron (Luo et al. 2024) is denser than the solid from 1 bar to the 98.5 GPa triple point, by 7.4% at 1 bar and 2.5% at 80 GPa, and rho rises with s across the melting band there.",
         INHERITED,
     ],
     'mgsio3': [
         "The three pyroxene boundaries meet pairwise near 6.50 GPa and 1100 K, not at one point. On isobars between 6.502 and 6.513 GPa LP-CEn returns above HP-CEn on heating with a drop in s, and a node whose entropy the isobar reaches twice is 'multivalued'.",
         "The pyroxenes give way to bridgmanite at 12 GPa at every temperature, a line that opens no band. Between the two pressure rows around 12 GPa, T at fixed s jumps by up to 46% and rho by up to 20%, and interpolation across them does not represent the EoS.",
-        "The melting curve is a fit from the literature, not a crossing of the Gibbs energies of the two phases. Across the melting band the change of u + P v differs from T_tr times the change of s by a factor of 0.7 to 1.2, and nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
+        "The melting curve is a fit from the literature, not a crossing of the Gibbs energies of the two phases. Across the melting band the change of u + P v differs from T_tr times the change of s by a factor of 0.7 to 1.3 up to 1 TPa. Above, the factor falls through zero at 4.2 TPa, where u + P v of the liquid drops below that of the solid, to -36 at 100 TPa. nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases, which has the opposite sign above 0.79 TPa, where the liquid is denser than post-perovskite on the curve.",
         INHERITED,
     ],
     'water': [
@@ -77,8 +77,8 @@ BRANCH_SUBSTANCE = {
 }
 BRANCH_LIMITS = {
     ('iron', 'solid'): [
-        KNOWN_LIMITS['iron'][0],
-        "The solid-solid boundaries are fits from the literature, not crossings of the Gibbs energies of the two phases. Across the alpha-epsilon and epsilon-gamma bands the change of u + P v therefore differs from T_tr times the change of s by a factor of 0.6 to 1.8, and nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
+        "Between 210 and 410 GPa the hcp properties blend Miozzi et al. (2020) and Hakim et al. (2018). T(P, s) follows the blended entropy, and the slope of an isentrope read from this table departs from nabla_ad: up to about 20 times larger below 300 K, up to about 5 times above 1000 K, and down to 0.04 times just below melting. Above melting the slope turns negative, down to -0.8 times nabla_ad at `1.2 T_m` near 280 GPa: there an isentrope cools on compression.",
+        "The solid-solid boundaries are fits from the literature, not crossings of the Gibbs energies of the two phases. Across a band the change of u + P v therefore differs from T_tr times the change of s, by a factor of 1.3 to 3.2 for the alpha-epsilon band, 2.3 at most above 300 K, and 0.55 to 1.3 for the epsilon-gamma band. For the same reason nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
         SUPERHEATED, INHERITED],
     ('iron', 'liquid'): [SUPERCOOLED, INHERITED],
     ('mgsio3', 'solid'): [KNOWN_LIMITS['mgsio3'][0], KNOWN_LIMITS['mgsio3'][1], SUPERHEATED, INHERITED],
@@ -197,7 +197,7 @@ def header(args, axis, labels, n_rows, pt_table, n_P, commit, timestamp=None):
         print("WARNING: no measured interpolation error for this table, the header leaves it out")
     limits = BRANCH_LIMITS[(args.material, branch)] if branch else KNOWN_LIMITS[args.material]
     return format_header(title, top, [
-        ('Description', [f"Temperature, thermodynamic properties, and elastic moduli of {what} as functions of pressure and specific entropy, for interpolation in planetary interior and evolution models. Each isobar of the P-T table is inverted for T(P, s) with the PALEOS equation of state."]),
+        ('Description', [f"Temperature, thermodynamic properties, and elastic moduli of {what}{',' if branch else ''} as functions of pressure and specific entropy, for interpolation in planetary interior and evolution models. Each isobar of the P-T table is inverted for T(P, s) with the PALEOS equation of state."]),
         ('Generation', [
             ('Generated', timestamp),
             ('Source', f"`{os.path.basename(pt_table)}` of the same release, whose isobars are the pressure rows"),
