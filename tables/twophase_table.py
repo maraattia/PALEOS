@@ -27,7 +27,7 @@ CHUNK = 25  # isobars per checkpoint
 P_MIN, P_MAX, T_MIN, T_MAX = 1e5, 1e14, 100.0, 1e5
 SOLID_MAX, LIQUID_MIN = 1.2, 0.5  # extents in units of T_m(P)
 RELEASE = "PALEOS solid and liquid EoS tables v2.0.0"
-RELEASE_DOI = "to be reserved (all versions: 10.5281/zenodo.18924170)"
+RELEASE_DOI = "10.5281/zenodo.25242964 (all versions: 10.5281/zenodo.18924170)"
 QUANTITIES = ('rho', 'u', 's', 'cp', 'cv', 'alpha', 'nabla_ad', 'K_T', 'K_S', 'mu')
 METHODS = ('density', 'specific_internal_energy', 'specific_entropy', 'isobaric_heat_capacity', 'isochoric_heat_capacity',
            'thermal_expansion', 'adiabatic_gradient', 'isothermal_bulk_modulus', 'adiabatic_bulk_modulus', 'shear_modulus')
