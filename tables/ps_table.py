@@ -4,7 +4,7 @@ Generate a PALEOS pressure-entropy table from the P-T table of the same material
     python ps_table.py iron --ppd 150 --processes 12
     python ps_table.py water --ppd 150 --water-table /path/to/aqua_eos_pt_v1_0.dat
 
-The P-T table must sit next to this script (or be given with --pt-table) and come from the same PALEOS commit, since its isobars seed the inversion and its rows become the pressure rows of the P-S table.
+The P-T table must sit next to this script (or be given with --pt-table) and come from the same EoS code (no change to the EoS modules between the two), since its isobars seed the inversion and its rows become the pressure rows of the P-S table.
 """
 
 import argparse
@@ -23,15 +23,18 @@ from paleos.table_header import format_header
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHUNK = 25  # isobars per checkpoint
 
-# Entropy axis per material at 150 ppd, s_k = S0 sinh(k du); 600 ppd takes du / 4. Each matches the density
-# accuracy of the P-T table of the same resolution, measured as for ERROR below.
+# Entropy axis per material at 150 ppd, s_k = S0 sinh(k du), and du / 4 at 600 ppd. Each is at least as accurate in
+# density as the P-T table of the same resolution (ps_accuracy.py).
 AXIS = {'iron': (4000.0, 0.0015), 'mgsio3': (3.0, 0.007), 'water': (2000.0, 0.005)}
-# Linear interpolation error along s of T and rho (median, 99th percentile of each), at 12,000 points of 40
-# isobars drawn uniformly in log T and evaluated with the EoS, 14 December 2026
+# Bilinear interpolation error in (log10 P, asinh(s / S0)) against the EoS, from ps_accuracy.py at 4000 control points
+# drawn uniformly over each table (14 and 15 December 2026): points inside complete cells, then (median, p99, max) of
+# the relative error of T and of rho
 ERROR = {
-    ('iron', 150): ('1e-5', '4e-5', '2e-7', '4e-6'), ('iron', 600): ('6e-7', '2e-6', '1e-8', '3e-7'),
-    ('mgsio3', 150): ('9e-6', '4e-4', '2e-7', '1e-4'), ('mgsio3', 600): ('6e-7', '2e-5', '1e-8', '7e-6'),
-    ('water', 150): ('3e-5', '1e-3', '1e-5', '8e-4'),
+    ('iron', 150): (2559, ('1e-5', '1e-4', '2e-3'), ('1e-6', '1e-5', '3e-3')),
+    ('iron', 600): (2567, ('2e-6', '2e-5', '4e-4'), ('1e-6', '8e-6', '1e-3')),
+    ('mgsio3', 150): (2394, ('4e-6', '1e-4', '3e-3'), ('2e-6', '5e-5', '9e-3')),
+    ('mgsio3', 600): (2400, ('4e-6', '1e-5', '5e-4'), ('3e-6', '9e-6', '2e-4')),
+    ('water', 150): (1985, ('6e-6', '2e-3', '2e-2'), ('1e-5', '4e-2', '6e-1')),
 }
 
 TITLE = {'iron': 'iron', 'mgsio3': 'MgSiO3', 'water': 'water'}
@@ -39,17 +42,26 @@ SUBSTANCE = {'iron': 'pure iron over the planetary core phase diagram',
              'mgsio3': 'MgSiO3 over the planetary mantle phase diagram',
              'water': 'H2O over the AQUA phase diagram'}
 
+INHERITED = "Every limit listed in the header of the P-T table applies to the quantities of this table."
 KNOWN_LIMITS = {
     'iron': [
-        "Inherited from the P-T table: between 210 and 410 GPa the hcp properties blend Miozzi et al. (2020) and Hakim et al. (2018). T(P, s) follows the blended entropy there, and isentropes read from this table rise with pressure up to five times faster than nabla_ad gives.",
+        "Between 210 and 410 GPa the hcp properties blend Miozzi et al. (2020) and Hakim et al. (2018). T(P, s) follows the blended entropy, and the slope of an isentrope read from this table departs from nabla_ad in both directions: up to about 20 times larger below 300 K, up to about 5 times above 1000 K, and down to 0.04 times near melting.",
+        "The phase boundaries are fits from the literature, not crossings of the Gibbs energies of the two phases. Across a band the change of u + P v therefore differs from T_tr times the change of s, by a factor of 2 to 3 for melting below 10 GPa, 1.1 at 80 GPa, and 0.6 to 1.8 for the alpha-epsilon and epsilon-gamma bands. For the same reason nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
+        "On the melting curve liquid iron (Luo et al. 2024) is denser than the solid up to at least 80 GPa, by 6.9% at 1 bar and 2.5% at 80 GPa, so rho rises with s across the melting band there.",
+        INHERITED,
     ],
     'mgsio3': [
-        "Inherited from the phase diagram: the three pyroxene boundaries meet pairwise near 6.50 GPa and 1100 K, not at one point. Between 6.502 and 6.513 GPa, LP-CEn returns above HP-CEn on heating with a drop in s, and a node with an entropy in that range is 'multivalued'.",
+        "The three pyroxene boundaries meet pairwise near 6.50 GPa and 1100 K, not at one point. On isobars between 6.502 and 6.513 GPa LP-CEn returns above HP-CEn on heating with a drop in s, and a node whose entropy the isobar reaches twice is 'multivalued'.",
+        "The pyroxenes give way to bridgmanite at 12 GPa at every temperature, a line that opens no band. Between the two pressure rows around 12 GPa, T at fixed s jumps by up to 46% and rho by up to 20%, and interpolation across them does not represent the EoS.",
+        "The melting curve is a fit from the literature, not a crossing of the Gibbs energies of the two phases. Across the melting band the change of u + P v differs from T_tr times the change of s by a factor of 0.7 to 1.2, and nabla_ad in a band, the slope of the boundary, differs from the Clausius-Clapeyron slope of the two phases.",
+        INHERITED,
     ],
     'water': [
-        "nabla_ad is the AQUA column of the P-T table. T(P, s) follows the corrected entropy, so isentropes read from this table can depart from nabla_ad wherever the P-T table lists s and nabla_ad as inconsistent.",
-        "Where AQUA's entropy falls on heating (between 16 and 27 GPa near 850 K) an entropy is reached more than once along the isobar, and the node is 'multivalued'. Above 316 GPa below 300 K, s does not change with T, and the isobar starts at the entropy of 300 K.",
-        "cp, cv, alpha, and the moduli carry every limit listed in the header of the P-T table.",
+        "nabla_ad is the AQUA column of the P-T table. T(P, s) follows the corrected entropy, and the slope of an isentrope read from this table differs from nabla_ad by more than a factor of 2, or in sign, at 27% of the single-phase nodes of the 150 ppd table.",
+        "AQUA spreads each first-order transition over one of its own cells, and this table follows it. At 1 bar, 164 nodes between 360 and 383 K span the entropy of boiling, and rho falls continuously from 967 to 0.6 kg/m³ across them, far from the two-phase lever rule.",
+        "Where AQUA's entropy falls on heating, between 16 and 27 GPa near 850 K, an entropy is reached more than once along the isobar and the node is 'multivalued'.",
+        "Above about 640 GPa, s does not change with T from 100 K to about 293 K, where AQUA holds the Mazevet et al. (2019) fit at its 300 K values, and the isobar starts at the entropy of that hold. Between 316 and 631 GPa s still rises with T.",
+        INHERITED,
     ],
 }
 
@@ -77,8 +89,26 @@ def phase_codes(labels):
         codes.append(('A+B', "coexistence band of phases A and B at T = T_tr(P), with B the high-entropy phase. "
                              "Bands present: " + ', '.join(f"`{b}`" for b in bands) + '.'))
     if 'multivalued' in labels:
-        codes.append(('multivalued', "the isobar reaches this entropy more than once; every quantity is NaN"))
+        codes.append(('multivalued', "the isobar reaches this entropy more than once, and every quantity is NaN"))
     return codes
+
+
+def code_digest():
+    """SHA-256 of the package sources and this script, so a resumed run refuses chunks from other code, committed or not."""
+    import glob
+    import hashlib
+    h = hashlib.sha256()
+    for path in sorted(glob.glob(os.path.join(HERE, '..', 'paleos', '*.py'))) + [os.path.abspath(__file__)]:
+        with open(path, 'rb') as f:
+            h.update(f.read())
+    return h.hexdigest()
+
+
+def file_identity(path):
+    if not path:
+        return None
+    st = os.stat(path)
+    return [os.path.abspath(path), st.st_size, st.st_mtime]
 
 
 def commit_id():
@@ -99,32 +129,36 @@ def header(args, axis, labels, n_rows, pt_table, n_P):
              'x_ion': "Ionization fraction [dimensionless]", 'x_d': "Dissociation fraction [dimensionless]",
              'K_T': "Isothermal bulk modulus [Pa]", 'K_S': "Adiabatic bulk modulus [Pa]",
              'mu': "Unrelaxed (infinite-frequency) shear modulus [Pa]",
-             'x': "Mass fraction of the high-entropy phase in a coexistence band, NaN outside bands"}
+             'x': "Mass fraction of the high-entropy phase in a coexistence band, NaN outside bands" if args.material != 'water'
+             else "NaN in every row, since water has no coexistence bands"}
     top = [('Release', args.release), ('Release DOI', args.release_doi),
            ('Reference', "Attia et al. (2026), A&A 713, A225"), ('Article DOI', "10.1051/0004-6361/202660790"),
            ('Code', f"https://github.com/maraattia/PALEOS, commit {commit}")]
-    T_med, T_p99, r_med, r_p99 = ERROR.get((args.material, args.ppd), ('?',) * 4)
+    n_err, (T_med, T_p99, T_max), (r_med, r_p99, r_max) = ERROR[(args.material, args.ppd)]
     usage = [('code', line) for line in [
         "import numpy as np",
+        "import pandas as pd",
         "from scipy.interpolate import RegularGridInterpolator",
         "",
         *wrap_list('cols = ', cols),
         f"path = '{os.path.basename(args.output)}'",
-        "data = np.genfromtxt(path, names=cols, dtype=None, encoding='utf-8')",
+        "# Three columns as float64: the 600 ppd tables do not fit in memory whole",
+        "data = pd.read_csv(path, comment='#', sep=r'\\s+', header=None, names=cols,",
+        "                   usecols=['P', 's', 'T'], dtype=float)",
         "",
-        "# Rebuild the regular grid in (log10 P, u = asinh(s / S0)), NaN where no row",
+        "# Regular grid in (log10 P, u = asinh(s / S0)), NaN where no row",
         f"S0, du, k_min = {axis.S0!r}, {axis.du!r}, {int(axis.k[0])}",
         f"n_P, n_S = {n_P}, {len(axis)}",
-        f"log_P = np.linspace(np.log10({10 ** 5:.8e}), np.log10({1e14:.8e}), n_P)" if args.material != 'water'
-        else f"log_P = np.linspace(np.log10({1e-1:.8e}), np.log10({1e14:.8e}), n_P)",
+        f"log_P = np.linspace(np.log10({1e-1 if args.material == 'water' else 1e5:.8e}),",
+        f"                    np.log10({1e14:.8e}), n_P)",
         "u = (k_min + np.arange(n_S)) * du",
         "i = np.rint((np.log10(data['P']) - log_P[0]) / (log_P[1] - log_P[0]))",
         "k = np.rint(np.arcsinh(data['s'] / S0) / du) - k_min",
         "T = np.full((n_P, n_S), np.nan)",
-        "T[i.astype(int), k.astype(int)] = data['T']",
+        "T[i.astype(int), k.astype(int)] = data['T'].to_numpy()",
         "",
         "interp_T = RegularGridInterpolator((log_P, u), T)",
-        "P_q, s_q = 100e9, 2000.0  # 100 GPa, 2000 J/(kg K)",
+        "P_q, s_q = 100e9, 1000.0  # 100 GPa, 1000 J/(kg K)",
         "T_q = interp_T([[np.log10(P_q), np.arcsinh(s_q / S0)]])[0]",
     ]]
     return format_header(f"PALEOS {TITLE[args.material]} equation of state pressure-entropy table", top, [
@@ -146,8 +180,8 @@ def header(args, axis, labels, n_rows, pt_table, n_P):
         ('Sources', [('EoS', f"as in the header of `{os.path.basename(pt_table)}`")]),
         ('Interpolation notes', [
             ('-', "Interpolate bilinearly in `(log10 P, asinh(s / S0))`."),
-            ('-', "In a coexistence band T is the transition temperature, rho and u follow the lever rule in x, nabla_ad is the slope `d ln T_tr / d ln P` of the boundary, and cp, cv, alpha, K_T, K_S, and mu are NaN."),
-            ('-', f"Linear interpolation of T along s differs from the EoS by a median relative error of {T_med} and a 99th percentile of {T_p99}, and that of rho by {r_med} and {r_p99}, measured at 12,000 points of 40 isobars drawn uniformly in log T. Errors are largest below about 500 K and across bands and phase boundaries."),
+            *([('-', "In a coexistence band T is the transition temperature, 1/rho and u follow the lever rule in x, nabla_ad is the slope `d ln T_tr / d ln P` of the boundary, and cp, cv, alpha, K_T, K_S, and mu are NaN. Across a band edge T, rho, and u keep their values and change slope, and the quantities that are NaN in the band make an interpolated value NaN in any cell that touches the band.")] if args.material != 'water' else []),
+            ('-', f"Bilinear interpolation differs from the EoS by a median relative error of {T_med} in T and {r_med} in rho, a 99th percentile of {T_p99} and {r_p99}, and a maximum of {T_max} and {r_max}, measured at {n_err:,} control points drawn uniformly in `(log10 P, asinh(s / S0))` with `ps_accuracy.py`. " + ("The largest errors are across the transitions that AQUA spreads over one of its cells, where rho can be off by more than half." if args.material == 'water' else "The largest errors are in cells that hold a band edge or a phase boundary.")),
         ]),
         ('Known limits', [('-', t) for t in KNOWN_LIMITS[args.material]]),
         ('Usage example (Python)', usage),
@@ -181,11 +215,12 @@ def main():
     parts = args.output + '.parts'
     stat = os.stat(pt_table)
     meta = {'material': args.material, 'ppd': args.ppd, 'S0': axis.S0, 'du': axis.du, 'k': [int(axis.k[0]), int(axis.k[-1])],
-            'pt_table': os.path.basename(pt_table), 'pt_size': stat.st_size, 'pt_mtime': stat.st_mtime, 'commit': commit_id()}
+            'pt_table': os.path.basename(pt_table), 'pt_size': stat.st_size, 'pt_mtime': stat.st_mtime, 'commit': commit_id(),
+            'code': code_digest(), 'chunk': CHUNK, 'water_table': file_identity(args.water_table)}
     if os.path.isdir(parts):
         with open(os.path.join(parts, 'meta.json')) as f:
             if json.load(f) != meta:
-                raise SystemExit(f"{parts} holds a run with other settings, source table, or code; delete it to start over")
+                raise SystemExit(f"{parts} holds a run with other settings, source table, or code. Delete it to start over.")
     else:
         os.makedirs(parts)
         with open(os.path.join(parts, 'meta.json'), 'w') as f:
