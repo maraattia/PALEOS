@@ -189,6 +189,15 @@ LIQUID_SOURCES = {
     'mgsio3': [('Liquid', "Wolf & Bower (2018), with the parameters of Luo & Deng (2025)"), ('K_T, K_S', "RTpress"),
                ('mu', "unrelaxed modulus of MgSiO₃ glass at the same density (Ghosh et al. 2014), held at its 3.0 g/cm³ value below that density. The relaxed modulus of a liquid is zero.")],
 }
+IRON_DENSER = "On the melting curve liquid iron (Luo et al. 2024) is denser than the solid from 1 bar to the 98.5 GPa triple point, by 7.4% at 1 bar and 2.5% at 80 GPa."
+CALIBRATED = {'iron': "The melting curve of Anzellini et al. (2013) rests on experiments up to 200 GPa and is extrapolated above.",
+              'mgsio3': "The melting curve of Fei et al. (2021) rests on shock experiments up to 1254 GPa and is extrapolated above."}
+MELTING_LIMITS = {
+    'iron': ["The melting curve is not the crossing of the Gibbs energies of the two EoS. The latent heat `(u_liquid - u_solid) + P (1/rho_liquid - 1/rho_solid)` differs from `T_m (s_liquid - s_solid)` by a factor of 2.4 to 3.0 below 10 GPa, 1.0 to 2.4 up to 98.5 GPa, 0.8 to 1.1 up to 1 TPa, and up to 4.6 above.",
+             IRON_DENSER + " The Clausius-Clapeyron slope of the two EoS therefore has the opposite sign to the curve there. Above, it is 0.75 to 2.6 times the slope of the curve up to 1 TPa and 0.1 to 0.7 times beyond."],
+    'mgsio3': ["The melting curve is not the crossing of the Gibbs energies of the two EoS. The latent heat `(u_liquid - u_solid) + P (1/rho_liquid - 1/rho_solid)` differs from `T_m (s_liquid - s_solid)` by a factor of 0.7 to 1.3 up to 1 TPa, falls through zero at 4.2 TPa, and reaches -36 at 100 TPa.",
+               "Above 0.79 TPa the liquid is denser than post-perovskite on the curve, and the Clausius-Clapeyron slope of the two EoS has the opposite sign to the curve."],
+}
 MELTING = {'iron': "Anzellini et al. (2013)", 'mgsio3': "Belonoshko et al. (2005) below 2.55 GPa, Fei et al. (2021) above"}
 PHASE_CODES = {
     'iron': [('solid-alpha-bcc', "α-Fe (bcc), low T, low P"), ('solid-delta-bcc', "δ-Fe (bcc), high T, low P"),
@@ -271,8 +280,10 @@ def table_header(args, n_P, n_T, n_in, n_written, n_scope, n_fail, err, commit):
         ('Known limits', [
             ('-', ("Above T_m(P) the solid is superheated, a metastable state that the EoS of each phase continues without calibration there." if solid
                    else "Below T_m(P) the liquid is supercooled, a metastable state that the liquid EoS continues without calibration there.")),
-            *([('-', "The entropy of the supercooled liquid falls below that of the solid at the same P and T below `0.74 T_m` at 1 bar, `0.59 T_m` at 5 GPa, and `0.52 T_m` at 10 GPa, and again above about 10 TPa, up to `0.63 T_m` at 100 TPa. Between 12 GPa and 3 TPa it stays above the solid entropy down to `0.5 T_m`.")] if (mat, args.kind) == ('mgsio3', 'liquid') else []),
-            *([('-', "In the superheated hcp solid between 210 and 410 GPa, where the hcp properties blend Miozzi et al. (2020) and Hakim et al. (2018), s rises with P along isotherms, against the Maxwell relation `(ds/dP)_T = -alpha/rho`. This starts at T_m near 280 GPa and spans 235 to 353 GPa at `1.2 T_m`.")] if (mat, args.kind) == ('iron', 'solid') else []),
+            *([('-', "The entropy of the supercooled liquid falls below that of the solid at the same P and T below `0.75 T_m` at 1 bar, `0.59 T_m` at 5 GPa, and `0.52 T_m` at 10 GPa, and again above about 10 TPa, up to `0.63 T_m` at 100 TPa. Between 12 GPa and 10 TPa it stays above the solid entropy down to `0.5 T_m`.")] if (mat, args.kind) == ('mgsio3', 'liquid') else []),
+            *([('-', "In the superheated hcp solid between 210 and 410 GPa, where the hcp properties blend Miozzi et al. (2020) and Hakim et al. (2018), s rises with P along isotherms, against the Maxwell relation `(ds/dP)_T = -alpha/rho`. This starts at T_m near 280 GPa and spans about 232 to 356 GPa at `1.2 T_m`.")] if (mat, args.kind) == ('iron', 'solid') else []),
+            *([('-', IRON_DENSER)] if mat == 'iron' else []),
+            ('-', CALIBRATED[mat]),
             ('-', f"Every limit listed in the header of `{full}` applies to the states this table shares with it."),
         ]),
         ('Usage example (Python)', usage),
@@ -348,12 +359,14 @@ def run_table(args):
             parts_cols.append({k: z[k] for k in z.files if k != 'counts'})
             counts += z['counts']
     cols = {k: np.concatenate([p[k] for p in parts_cols]) for k in parts_cols[0]}
+    del parts_cols
     label = os.path.basename(args.output)
     exempt = superheated_blend if (args.material, args.kind) == ('iron', 'solid') else None
-    for b in blocks:
+    if len(blocks) == 1:
+        check_table_consistency(cols, label, exempt=exempt)
+    for b in blocks if len(blocks) > 1 else []:
         sel = np.isin(cols['P'], P_axis[b])
-        check_table_consistency({k: v[sel] for k, v in cols.items()}, label if len(blocks) == 1 else f"{label} near {P_axis[b[len(b) // 2]]:.3e} Pa",
-                                exempt=exempt)
+        check_table_consistency({k: v[sel] for k, v in cols.items()}, f"{label} near {P_axis[b[len(b) // 2]]:.3e} Pa", exempt=exempt)
     n_in, n_scope, n_fail = (int(x) for x in counts)
     n_written = cols['P'].size
     err = interpolation_error(args.material, args.kind, cols, P_axis, T_axis) if len(blocks) == 1 else (np.nan, np.nan)
@@ -401,7 +414,8 @@ def run_melting(args):
                         ('Pressure', f"{args.ppd} points per decade from {P_MIN:.0e} Pa, the pressure nodes of the tables, up to the last node where T_m does not exceed {T_MAX:.0e} K ({len(rows)} rows)")]),
         ('Columns', [(f"{i:>2}  {c}", units[c]) for i, c in enumerate(cols, start=1)]),
         ('Sources', [('Melting curve', MELTING[args.material]), ('EoS', "as in the headers of the solid and liquid tables")]),
-        ('Known limits', [('-', "The melting curve is not the crossing of the Gibbs energies of the two EoS, so `T_m (s_liquid - s_solid)` differs from the latent heat `(u_liquid - u_solid) + P (1/rho_liquid - 1/rho_solid)`, and the Clausius-Clapeyron slope of the two EoS differs from that of the curve.")]),
+        ('Known limits', [('-', t) for t in MELTING_LIMITS[args.material] + [CALIBRATED[args.material],
+                          "Every limit listed in the headers of the solid and liquid tables applies to the states of this file."]]),
     ])
     with open(args.output, 'w') as f:
         f.write(head)
@@ -415,7 +429,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('material', choices=['iron', 'mgsio3'])
     ap.add_argument('kind', choices=['solid', 'liquid', 'melting'])
-    ap.add_argument('--ppd', type=int, choices=[150, 600], default=150)
+    ap.add_argument('--ppd', type=int, choices=[150, 600], help="150 by default, 600 for the melting curve")
     ap.add_argument('--processes', type=int, default=os.cpu_count())
     ap.add_argument('--pressures', type=lambda s: [float(x) for x in s.split(',')],
                     help="comma-separated pressures [Pa]: generate only the isobars nearest to them, each with its two neighbors")
@@ -423,6 +437,7 @@ def main():
     ap.add_argument('--release', default=RELEASE)
     ap.add_argument('--release-doi', default=RELEASE_DOI)
     args = ap.parse_args()
+    args.ppd = args.ppd or (600 if args.kind == 'melting' else 150)
     if args.kind == 'melting':
         args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_melting_curve.dat")
         run_melting(args)
