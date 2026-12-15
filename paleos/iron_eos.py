@@ -4171,6 +4171,27 @@ def get_iron_phase(P: float, T: float) -> str:
     return 'solid-gamma'
 
 
+def get_iron_solid_phase(P: float, T: float) -> str:
+    """
+    Solid phase of pure iron at given P and T, with melting suppressed.
+
+    Below the melting curve this is the stable phase of get_iron_phase. Above it the solid keeps the phase stable just below T_m(P), so a superheated isobar crosses no further solid-solid boundary. Used for the separate solid tables.
+
+    Parameters
+    ----------
+    P : float
+        Pressure [Pa]
+    T : float
+        Temperature [K]
+
+    Returns
+    -------
+    str
+        'solid-alpha', 'solid-delta', 'solid-gamma', or 'solid-epsilon'
+    """
+    return get_iron_phase(P, min(T, T_melt_Fe(P) * (1.0 - 1e-12)))
+
+
 def get_iron_eos(phase: str):
     """
     Return the appropriate EoS instance for a given iron phase.

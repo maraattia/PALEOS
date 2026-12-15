@@ -3378,6 +3378,27 @@ def get_mgsio3_phase(P: float, T: float) -> str:
             return 'solid-lpcen'
 
 
+def get_mgsio3_solid_phase(P: float, T: float) -> str:
+    """
+    Solid phase of pure MgSiO₃ at given P and T, with melting suppressed.
+
+    Below the melting curve this is the stable phase of get_mgsio3_phase. Above it the solid keeps the phase stable just below T_m(P), so a superheated isobar crosses no further solid-solid boundary (the bridgmanite to post-perovskite fit of Ono & Oganov (2005) is not extended past melting). Used for the separate solid tables.
+
+    Parameters
+    ----------
+    P : float
+        Pressure [Pa]
+    T : float
+        Temperature [K]
+
+    Returns
+    -------
+    str
+        'solid-lpcen', 'solid-en', 'solid-hpcen', 'solid-brg', or 'solid-ppv'
+    """
+    return get_mgsio3_phase(P, min(T, T_melt_MgSiO3(P) * (1.0 - 1e-12)))
+
+
 def get_mgsio3_eos(phase: str):
     """
     Return the appropriate EoS instance for a given MgSiO₃ phase.
