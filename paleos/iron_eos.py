@@ -901,7 +901,7 @@ class Dorogokupets17:
 
     def shear_modulus(self, P: float, T: float) -> float:
         """Unrelaxed shear modulus [Pa], from the SLB cold curve with the Nadal & Le Poac softening (see paleos.shear)."""
-        return shear.solid_iron_shear_modulus('fea' if self.phase == 'bcc' else 'feg', P, T, self.density(P, T))
+        return shear.solid_iron_shear_modulus('fea' if self.phase == 'bcc' else 'feg', P, T, lambda t: self.density(P, t))
 
     def adiabatic_gradient(self, P: float, T: float) -> float:
         """
@@ -1547,7 +1547,7 @@ class Miozzi20:
 
     def shear_modulus(self, P: float, T: float) -> float:
         """Unrelaxed shear modulus [Pa], from the SLB cold curve with the Nadal & Le Poac softening (see paleos.shear)."""
-        return shear.solid_iron_shear_modulus('fee', P, T, self.density(P, T))
+        return shear.solid_iron_shear_modulus('fee', P, T, lambda t: self.density(P, t))
 
     def adiabatic_gradient(self, P: float, T: float) -> float:
         """
@@ -2329,7 +2329,7 @@ class Hakim18:
 
     def shear_modulus(self, P: float, T: float) -> float:
         """Unrelaxed shear modulus [Pa], from the SLB cold curve with the Nadal & Le Poac softening (see paleos.shear)."""
-        return shear.solid_iron_shear_modulus('fee', P, T, self.density(P, T))
+        return shear.solid_iron_shear_modulus('fee', P, T, lambda t: self.density(P, t))
 
     def adiabatic_gradient(self, P: float, T: float) -> float:
         """
@@ -2642,7 +2642,7 @@ class HcpIronEos:
 
     def shear_modulus(self, P: float, T: float) -> float:
         """Unrelaxed shear modulus [Pa], from the SLB cold curve with the Nadal & Le Poac softening (see paleos.shear), with the blended density in its thermal term."""
-        return shear.solid_iron_shear_modulus('fee', P, T, self.density(P, T))
+        return shear.solid_iron_shear_modulus('fee', P, T, lambda t: self.density(P, t))
 
     def adiabatic_gradient(self, P: float, T: float) -> float:
         """
