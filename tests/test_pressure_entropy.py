@@ -197,6 +197,11 @@ def test_water_isobar(water):
     rows = invert_isobar(material, P, T, s, labels, S)
     assert {r['kind'] for r in rows} == {'phase'}
     assert np.all(np.diff([r['T'] for r in rows]) >= 0)
+    # nabla_ad follows the table's own isentropes: T(P, s) on two nearby isobars at the same s
+    S_mid = np.array([r['s'] for r in rows[50:150:20]])
+    T_lo, T_hi = ([r['T'] for r in invert_isobar(material, P * f, *seed(material, P * f), S_mid)] for f in (0.999, 1.001))
+    for r, a, b in zip(rows[50:150:20], T_lo, T_hi):
+        assert r['nabla_ad'] == pytest.approx(np.log(b / a) / np.log(1.001 / 0.999), rel=1e-2)
     for r in rows[::10]:
         assert r['phase'] == water.phase(P, r['T'])
         assert abs(water.specific_entropy(P, r['T']) - r['s']) <= 1e-8 * (abs(r['s']) + 1e3)

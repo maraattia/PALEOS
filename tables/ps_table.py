@@ -57,7 +57,7 @@ KNOWN_LIMITS = {
         INHERITED,
     ],
     'water': [
-        "nabla_ad is the AQUA column of the P-T table. T(P, s) follows the corrected entropy, and the slope of an isentrope read from this table differs from nabla_ad by more than a factor of 2, or in sign, at 27% of the single-phase nodes of the 150 ppd table.",
+        "nabla_ad is `(d ln T / d ln P)_s` of the corrected entropy, consistent with T(P, s). It is not the AQUA column of the P-T table, from which it differs by more than a factor of 2, or in sign, at about a quarter of the nodes, and it does not equal `P alpha / (rho cp)` with the AQUA alpha and cp.",
         "AQUA spreads each first-order transition over one of its own cells, and this table follows it. At 1 bar, 164 nodes between 360 and 383 K span the entropy of boiling, and rho falls continuously from 967 to 0.6 kg/m³ across them, far from the two-phase lever rule.",
         "Where AQUA's entropy falls on heating, between 16 and 27 GPa near 850 K, an entropy is reached more than once along the isobar and the node is 'multivalued'.",
         "Above about 640 GPa, s does not change with T from 100 K to about 293 K, where AQUA holds the Mazevet et al. (2019) fit at its 300 K values, and the isobar starts at the entropy of that hold. Between 316 and 631 GPa s still rises with T.",
@@ -124,7 +124,7 @@ def header(args, axis, labels, n_rows, pt_table, n_P):
              'rho': "Density [kg/m³]", 'u': "Specific internal energy [J/kg]",
              'cp': "Isobaric heat capacity [J/(kg·K)]", 'cv': "Isochoric heat capacity [J/(kg·K)]",
              'alpha': "Thermal expansion coefficient [K⁻¹]",
-             'nabla_ad': "Adiabatic gradient `(d ln T / d ln P)_S` [dimensionless]",
+             'nabla_ad': "Adiabatic gradient `(d ln T / d ln P)_S` [dimensionless]" + (", from the corrected entropy" if args.material == 'water' else ""),
              'phase': "Phase identifier (see phase codes)", 'mmw': "Mean molecular weight [kg/mol]",
              'x_ion': "Ionization fraction [dimensionless]", 'x_d': "Dissociation fraction [dimensionless]",
              'K_T': "Isothermal bulk modulus [Pa]", 'K_S': "Adiabatic bulk modulus [Pa]",

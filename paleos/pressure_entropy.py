@@ -90,6 +90,8 @@ class Material:
         else:
             raise ValueError(f"unknown material {name!r}")
         self.extras = WATER_EXTRAS if name == 'water' else ()
+        # The AQUA nabla_ad column disagrees with the corrected entropy, and T(P, S) follows the entropy
+        self.nabla_from_entropy = name == 'water'
 
     def phase(self, P, T):
         """Table phase label of the stable phase."""
@@ -222,6 +224,13 @@ def _invert(eos, P, S, T_a, T_b, s_a, s_b, T_lo=None, T_hi=None):
         dx_old = step
         x = x + step
     return np.nan, np.nan
+
+
+def _isentropic_gradient(eos, P, T, h=1e-5):
+    """(d ln T / d ln P)_S = -(ds/d ln P)_T / (ds/d ln T)_P, by central differences of the EoS entropy, NaN where s does not rise with T."""
+    s_T = (_entropy(eos, P, T * (1 + h)) - _entropy(eos, P, T * (1 - h))) / np.log((1 + h) / (1 - h))
+    s_P = (_entropy(eos, P * (1 + h), T) - _entropy(eos, P * (1 - h), T)) / np.log((1 + h) / (1 - h))
+    return -s_P / s_T if s_T > 0 else np.nan
 
 
 def _state(material, eos, P, T, extras):
@@ -360,6 +369,8 @@ def invert_isobar(material, P, T_nodes, s_nodes, labels, S_nodes):
                          'x': np.nan, 'k': k, 's_eos': np.nan, 'kind': 'failed'})
             continue
         state = _state(material, piece['eos'], P, T, extras)
+        if material.nabla_from_entropy:
+            state['nabla_ad'] = _isentropic_gradient(piece['eos'], P, T)
         label = material.phase(P, T) if not material.bands else piece['label']
         rows.append({'P': P, 's': S, 'T': T, **state, 'phase': label,
                      'x': np.nan, 'k': k, 's_eos': s_eos, 'kind': 'phase'})
