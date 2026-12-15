@@ -143,15 +143,17 @@ def _np_J(t):
     return 1.0 + np.exp(-(1.0 + 1.0 / NP_ZETA) / (1.0 + NP_ZETA / (1.0 - t)))
 
 
-def solid_iron_shear_modulus(key, P, T, rho):
+def solid_iron_shear_modulus(key, P, T, density):
     """
-    Shear modulus [Pa] of solid iron phase `key` ('fea', 'feg', or 'fee') at pressure P [Pa], temperature T [K], and density rho [kg/m3].
+    Shear modulus [Pa] of solid iron phase `key` ('fea', 'feg', or 'fee') at pressure P [Pa] and temperature T [K], with density(T) the density [kg/m3] of the phase on this isobar.
 
-    Nadal & Le Poac (2003), as written by Banerjee (2005, arXiv:cond-mat/0512466, Eqs. 10 and 11): G = [G0(P) (1 - T/T_m) + rho k_B T / (C m)] / J(T/T_m), with C = (6 pi^2)^(2/3) f^2 / 3, m the atomic mass, and T_m the PALEOS melting curve. The 0 K modulus G0(P) is set so that G equals the SLB modulus on its 300 K isotherm at 300 K, with the SLB density there. That form is linear in T at low T, while dG/dT must vanish at 0 K, and its slope at 300 K is too steep for alpha-Fe (-0.032 GPa/K at 1 bar, against -0.021 GPa/K from the single-crystal constants of Rayne & Chandrasekhar 1961). Below 300 K, G is therefore the 300 K value minus the SLB Debye softening eta_S [E_th(T) - E_th(300 K)] / V at the PALEOS density, which reproduces the measured rise of the alpha-Fe modulus to 0.6 percentage points down to 4.2 K. A smoothstep weight hands over to Nadal & Le Poac between 300 and 500 K, so G and dG/dT are continuous.
+    Nadal & Le Poac (2003), as written by Banerjee (2005, arXiv:cond-mat/0512466, Eqs. 10 and 11): G = [G0(P) (1 - T/T_m) + rho k_B T / (C m)] / J(T/T_m), with C = (6 pi^2)^(2/3) f^2 / 3, m the atomic mass, and T_m the PALEOS melting curve. The 0 K modulus G0(P) is set so that G equals the SLB modulus on its 300 K isotherm at 300 K, with the SLB density there. That form is linear in T at low T, while dG/dT must vanish at 0 K, and its slope at 300 K is too steep for alpha-Fe (-0.032 GPa/K at 1 bar, against -0.021 GPa/K from the single-crystal constants of Rayne & Chandrasekhar 1961). Below 300 K, G is therefore the 300 K value minus the SLB Debye softening eta_S [E_th(T) - E_th(300 K)] / V at the PALEOS density, which reproduces the measured rise of the alpha-Fe modulus to 0.6 percentage points down to 4.2 K. A smoothstep weight hands over to Nadal & Le Poac between 300 and 500 K, so G and dG/dT are continuous. Above T_m, where the superheated solid of the separate solid tables lies, G keeps its value at T_m.
     """
     from .iron_eos import T_melt_Fe
 
     T_m = T_melt_Fe(P)
+    T = min(T, T_m)
+    rho = density(T)
     C = (6.0 * np.pi**2) ** (2.0 / 3.0) * NP_F**2 / 3.0
     m = _M_FE / N_A
     G_300, rho_300 = _isotherm_300(key, P)

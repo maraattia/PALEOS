@@ -2,6 +2,7 @@
 Accuracy of a PALEOS pressure-entropy table under the interpolation its header recommends.
 
     python ps_accuracy.py iron --ppd 150 --isobars 400 --per-isobar 10 --processes 12
+    python ps_accuracy.py iron --branch solid --ppd 150
 
 Control points are drawn uniformly in (log10 P, asinh(s / S0)) over the table's box, at pressures between its rows. The
 true T and rho come from inverting the EoS on each control isobar, seeded by the EoS on the temperature nodes of the
@@ -24,9 +25,10 @@ AXIS = {'iron': (4000.0, 0.0015), 'mgsio3': (3.0, 0.007), 'water': (2000.0, 0.00
 _W = {}
 
 
-def _init(name, water_table, T_axis):
-    _W['material'] = Material(name, water_table)
+def _init(name, water_table, T_axis, branch):
+    _W['material'] = Material(name, water_table, branch=branch)
     _W['T'] = T_axis
+    _W['branch'] = branch
 
 
 def _truth(args):
@@ -34,6 +36,13 @@ def _truth(args):
     P, S = args
     material, T = _W['material'], _W['T']
     labels, s = [], []
+    if _W['branch']:
+        # The seed keeps to the extent of the branch table, where the EoS of the branch is tabulated
+        from twophase_table import in_extent
+        from paleos.iron_eos import T_melt_Fe
+        from paleos.mgsio3_eos import T_melt_MgSiO3
+        T_m = (T_melt_Fe if material.name == 'iron' else T_melt_MgSiO3)(P)
+        T = T[[in_extent(_W['branch'], t, T_m) for t in T]]
     for t in T:
         label = material.phase(P, t)
         eos = material.eos(label)
@@ -58,13 +67,15 @@ def main():
     ap.add_argument('--processes', type=int, default=os.cpu_count())
     ap.add_argument('--water-table')
     ap.add_argument('--seed', type=int, default=42)
+    ap.add_argument('--branch', choices=['solid', 'liquid'])
     args = ap.parse_args()
     suffix = '_highres' if args.ppd == 600 else ''
+    stem = f"paleos_{args.material}_tables_{{}}_proteus_{args.branch}{suffix}.dat" if args.branch else f"paleos_{args.material}_eos_table_{{}}{suffix}.dat"
     S0, du = AXIS[args.material]
     if args.ppd == 600:
         du /= 4
 
-    P_pt, T_axis, s_pt, _ = read_pt_table(os.path.join(HERE, f"paleos_{args.material}_eos_table_pt{suffix}.dat"))
+    P_pt, T_axis, s_pt, _ = read_pt_table(os.path.join(HERE, stem.format('pt')))
     axis = EntropyAxis(S0, du, np.nanmin(s_pt), np.nanmax(s_pt))
     lp_rows = np.log10(P_pt)
     k0 = int(axis.k[0])
@@ -73,7 +84,7 @@ def main():
     shape = (P_pt.size, len(axis))
     T_grid, rho_grid = np.full(shape, np.nan), np.full(shape, np.nan)
     ph_grid = np.full(shape, '', dtype=object)
-    path = os.path.join(HERE, f"paleos_{args.material}_eos_table_ps{suffix}.dat")
+    path = os.path.join(HERE, stem.format('ps'))
     for chunk in pd.read_csv(path, comment='#', sep=r'\s+', header=None, usecols=[0, 1, 2, 3, 9],
                              names=['P', 's', 'T', 'rho', 'phase'], dtype={'phase': str}, chunksize=2_000_000):
         i = np.rint((np.log10(chunk['P'].to_numpy()) - lp_rows[0]) / (lp_rows[1] - lp_rows[0])).astype(int)
@@ -87,7 +98,7 @@ def main():
     u = axis.u
     tasks = [(10 ** x, axis.S0 * np.sinh(rng.uniform(u[0], u[-1], args.per_isobar))) for x in lp]
     import multiprocessing as mp
-    with mp.get_context('fork').Pool(args.processes, initializer=_init, initargs=(args.material, args.water_table, T_axis)) as pool:
+    with mp.get_context('fork').Pool(args.processes, initializer=_init, initargs=(args.material, args.water_table, T_axis, args.branch)) as pool:
         truths = pool.map(_truth, tasks, chunksize=1)
 
     err_T, err_rho, in_band, mixed = [], [], [], []
