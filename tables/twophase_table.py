@@ -417,6 +417,7 @@ def run_melting(args):
         ('Known limits', [('-', t) for t in MELTING_LIMITS[args.material] + [CALIBRATED[args.material],
                           "Every limit listed in the headers of the solid and liquid tables applies to the states of this file."]]),
     ])
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, 'w') as f:
         f.write(head)
         f.write('# ' + ' '.join(cols) + '\n')
@@ -439,11 +440,11 @@ def main():
     args = ap.parse_args()
     args.ppd = args.ppd or (600 if args.kind == 'melting' else 150)
     if args.kind == 'melting':
-        args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_melting_curve.dat")
+        args.output = args.output or os.path.join(HERE, 'solid_liquid', f"paleos_{args.material}_melting_curve.dat")
         run_melting(args)
     else:
         suffix = '_highres' if args.ppd == 600 else ''
-        args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_tables_pt_proteus_{args.kind}{suffix}.dat")
+        args.output = args.output or os.path.join(HERE, 'solid_liquid', f"paleos_{args.material}_tables_pt_proteus_{args.kind}{suffix}.dat")
         run_table(args)
 
 

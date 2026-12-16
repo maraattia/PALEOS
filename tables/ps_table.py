@@ -5,7 +5,7 @@ Generate a PALEOS pressure-entropy table from the P-T table of the same material
     python ps_table.py water --ppd 150 --water-table /path/to/aqua_eos_pt_v1_0.dat
     python ps_table.py mgsio3 --branch liquid --ppd 150
 
-The P-T table must sit next to this script (or be given with --pt-table) and come from the same EoS code (no change to the EoS modules between the two), since its isobars seed the inversion and its rows become the pressure rows of the P-S table.
+The P-T table must sit in full_phase/ next to this script, or in solid_liquid/ with --branch (or be given with --pt-table), and come from the same EoS code (no change to the EoS modules between the two), since its isobars seed the inversion and its rows become the pressure rows of the P-S table.
 """
 
 import argparse
@@ -253,11 +253,11 @@ def main():
         args.release_doi = args.release_doi or "10.5281/zenodo.24929219 (all versions: 10.5281/zenodo.19000315)"
     suffix = '_highres' if args.ppd == 600 else ''
     if args.branch:
-        pt_table = args.pt_table or os.path.join(HERE, f"paleos_{args.material}_tables_pt_proteus_{args.branch}{suffix}.dat")
-        args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_tables_ps_proteus_{args.branch}{suffix}.dat")
+        pt_table = args.pt_table or os.path.join(HERE, 'solid_liquid', f"paleos_{args.material}_tables_pt_proteus_{args.branch}{suffix}.dat")
+        args.output = args.output or os.path.join(HERE, 'solid_liquid', f"paleos_{args.material}_tables_ps_proteus_{args.branch}{suffix}.dat")
     else:
-        pt_table = args.pt_table or os.path.join(HERE, f"paleos_{args.material}_eos_table_pt{suffix}.dat")
-        args.output = args.output or os.path.join(HERE, f"paleos_{args.material}_eos_table_ps{suffix}.dat")
+        pt_table = args.pt_table or os.path.join(HERE, 'full_phase', f"paleos_{args.material}_eos_table_pt{suffix}.dat")
+        args.output = args.output or os.path.join(HERE, 'full_phase', f"paleos_{args.material}_eos_table_ps{suffix}.dat")
 
     S0, du = AXIS[args.material]
     if args.ppd == 600:

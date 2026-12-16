@@ -71,11 +71,12 @@ def main():
     args = ap.parse_args()
     suffix = '_highres' if args.ppd == 600 else ''
     stem = f"paleos_{args.material}_tables_{{}}_proteus_{args.branch}{suffix}.dat" if args.branch else f"paleos_{args.material}_eos_table_{{}}{suffix}.dat"
+    folder = os.path.join(HERE, 'solid_liquid' if args.branch else 'full_phase')
     S0, du = AXIS[args.material]
     if args.ppd == 600:
         du /= 4
 
-    P_pt, T_axis, s_pt, _ = read_pt_table(os.path.join(HERE, stem.format('pt')))
+    P_pt, T_axis, s_pt, _ = read_pt_table(os.path.join(folder, stem.format('pt')))
     axis = EntropyAxis(S0, du, np.nanmin(s_pt), np.nanmax(s_pt))
     lp_rows = np.log10(P_pt)
     k0 = int(axis.k[0])
@@ -84,7 +85,7 @@ def main():
     shape = (P_pt.size, len(axis))
     T_grid, rho_grid = np.full(shape, np.nan), np.full(shape, np.nan)
     ph_grid = np.full(shape, '', dtype=object)
-    path = os.path.join(HERE, stem.format('ps'))
+    path = os.path.join(folder, stem.format('ps'))
     for chunk in pd.read_csv(path, comment='#', sep=r'\s+', header=None, usecols=[0, 1, 2, 3, 9],
                              names=['P', 's', 'T', 'rho', 'phase'], dtype={'phase': str}, chunksize=2_000_000):
         i = np.rint((np.log10(chunk['P'].to_numpy()) - lp_rows[0]) / (lp_rows[1] - lp_rows[0])).astype(int)
