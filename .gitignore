@@ -171,5 +171,5 @@ cython_debug/
 .pypirc
 
 # Datasets (they live on Zenodo rather than GitHub)
-.dat
-.zip
+*.dat
+*.zip
